@@ -12,6 +12,8 @@ function App() {
   const [isLoadingModels, setIsLoadingModels] = useState(true)
   const [textInput, setTextInput] = useState('')
   
+  const transcriptEndRef = useRef(null)
+  
   const wsRef = useRef(null)
   const mediaStreamRef = useRef(null)
   const audioContextRef = useRef(null)
@@ -322,6 +324,11 @@ function App() {
     }
   }, [])
 
+  // Auto-scroll to bottom when transcript updates
+  useEffect(() => {
+    transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [transcript])
+
   // Send text message
   const sendTextMessage = () => {
     if (!textInput.trim() || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
@@ -454,6 +461,7 @@ function App() {
                   <span className="message-text">{msg.text}</span>
                 </div>
               ))}
+              <div ref={transcriptEndRef} />
             </div>
           )}
         </div>
