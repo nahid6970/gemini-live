@@ -433,145 +433,152 @@ function App() {
 
   return (
     <div className="app">
-      <header className="header">
-        <h1>🎤 Gemini Live</h1>
-      </header>
-
-      <div className="main-content">
-        <div className="model-selector">
-          <label htmlFor="model-select">AI Model:</label>
-          <select 
-            id="model-select"
-            value={selectedModel} 
-            onChange={(e) => handleModelChange(e.target.value)}
-            disabled={isConnected || isLoadingModels}
-            className="model-dropdown"
-          >
-            {availableModels.map(model => (
-              <option key={model} value={model}>
-                {model}
-              </option>
-            ))}
-          </select>
+      {/* Session Info */}
+      {isConnected && (
+        <div className="session-info">
+          Worked for {Math.floor((Date.now() - sessionStartTimeRef.current) / 1000)}s
         </div>
+      )}
 
-        <div className="status-card">
-          <div className={`status-indicator ${isConnected ? 'connected' : 'disconnected'}`}>
-            <div className="pulse"></div>
-          </div>
-          <div className="status-text">
-            <span className={`status-value ${isConnected ? 'active' : ''}`}>
-              {status}
-            </span>
-          </div>
-          {isRecording && (
-            <div className="recording-indicator">
-              <span className="recording-dot"></span>
-              Recording
-            </div>
-          )}
-        </div>
-
-        {error && (
-          <div className="error-card">
-            {error}
-          </div>
-        )}
-
-        {isConnected && (
-          <div className="token-counter">
-            <h4>💰 Token Usage</h4>
-            <div className="token-stats">
-              <div className="token-stat">
-                <span className="token-label">🎤 Audio Input:</span>
-                <span className="token-value">{tokenUsage.audioInputSeconds.toFixed(1)}s</span>
-              </div>
-              <div className="token-stat">
-                <span className="token-label">🔊 Audio Output:</span>
-                <span className="token-value">{tokenUsage.audioOutputSeconds.toFixed(1)}s</span>
-              </div>
-              <div className="token-stat">
-                <span className="token-label">📝 Text Input:</span>
-                <span className="token-value">{tokenUsage.textInputTokens} tokens</span>
-              </div>
-              <div className="token-stat">
-                <span className="token-label">💬 Text Output:</span>
-                <span className="token-value">{tokenUsage.textOutputTokens} tokens</span>
-              </div>
-              <div className="token-stat total">
-                <span className="token-label">💵 Estimated Cost:</span>
-                <span className="token-value">${tokenUsage.totalCost.toFixed(4)}</span>
-              </div>
-            </div>
-            <p className="token-note">
-              Note: Estimates based on typical API pricing. Actual costs may vary.
-            </p>
-          </div>
-        )}
-
-        <div className="controls">
-          {!isConnected ? (
-            <button 
-              className="btn btn-primary btn-large"
-              onClick={startConversation}
-            >
-              <span className="btn-icon">🎙️</span>
-              Start Conversation
-            </button>
-          ) : (
-            <div style={{display: 'flex', gap: '1rem', flexDirection: 'column', alignItems: 'stretch', width: '100%'}}>
-              <div className="text-input-container">
-                <input
-                  type="text"
-                  value={textInput}
-                  onChange={(e) => setTextInput(e.target.value)}
-                  onKeyPress={handleKeyPress}
-                  placeholder="Type a message and press Enter..."
-                  className="text-input"
-                  disabled={!isConnected}
-                />
-                <button 
-                  className="btn btn-send"
-                  onClick={sendTextMessage}
-                  disabled={!textInput.trim() || !isConnected}
-                >
-                  <span className="btn-icon">📤</span>
-                  Send
-                </button>
-              </div>
-              <button 
-                className="btn btn-danger btn-large"
-                onClick={endConversation}
-                style={{alignSelf: 'center'}}
-              >
-                <span className="btn-icon">🛑</span>
-                End Conversation
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div className="transcript-container">
-          <h3>Conversation</h3>
+      {/* Chat Container */}
+      <div className="chat-container">
+        {/* Messages */}
+        <div className="messages">
           {transcript.length === 0 ? (
-            <p className="transcript-empty">
-              No messages yet
-            </p>
+            <div className="empty-state">
+              <div className="empty-icon">🎤</div>
+              <p>Start a conversation with Gemini Live</p>
+              <p className="empty-hint">Press Start to begin</p>
+            </div>
           ) : (
-            <div className="transcript">
+            <>
               {transcript.map((msg, idx) => (
-                <div key={idx} className={`message ${msg.role}`}>
-                  <span className="message-role">
-                    {msg.role === 'assistant' ? '🤖' : '👤'}
-                  </span>
-                  <span className="message-text">{msg.text}</span>
+                <div key={idx} className={`chat-message ${msg.role}`}>
+                  {msg.role === 'user' && (
+                    <div className="user-bubble">
+                      {msg.text}
+                    </div>
+                  )}
+                  {msg.role === 'assistant' && (
+                    <div className="assistant-response">
+                      {msg.text.split('\n').map((line, i) => {
+                        const match = line.match(/^(\d+)\.\s(.+)/)
+                        if (match) {
+                          return (
+                            <div key={i} className="response-line">
+                              <span className="line-number">{match[1]}.</span>
+                              <span className="line-text">{match[2]}</span>
+                            </div>
+                          )
+                        }
+                        return line ? <div key={i} className="response-line">{line}</div> : null
+                      })}
+                    </div>
+                  )}
                 </div>
               ))}
               <div ref={transcriptEndRef} />
-            </div>
+            </>
           )}
         </div>
+
+        {/* Input Bar */}
+        <div className="input-bar">
+          <div className="input-actions">
+            <button className="action-btn" title="Attach file">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+              </svg>
+            </button>
+            <button className="action-btn" title="Voice input" onClick={isConnected ? endConversation : startConversation}>
+              {isRecording ? (
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                  <rect x="6" y="6" width="12" height="12" rx="2"/>
+                </svg>
+              ) : (
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                  <path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+                  <path d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+                </svg>
+              )}
+            </button>
+            <button className="action-btn" title="Add image">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+                <circle cx="8.5" cy="8.5" r="1.5" fill="currentColor"/>
+                <path d="M21 15l-5-5L5 21" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+              </svg>
+            </button>
+          </div>
+
+          <input
+            type="text"
+            value={textInput}
+            onChange={(e) => setTextInput(e.target.value)}
+            onKeyPress={handleKeyPress}
+            placeholder="Ask anything, @ files, $ skills, / commands"
+            className="chat-input"
+            disabled={!isConnected}
+          />
+
+          <button 
+            className="send-btn"
+            onClick={sendTextMessage}
+            disabled={!textInput.trim() || !isConnected}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
+            </svg>
+          </button>
+        </div>
+
+        {/* Bottom Bar */}
+        <div className="bottom-bar">
+          <div className="model-info">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style={{marginRight: '6px'}}>
+              <path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/>
+            </svg>
+            {selectedModel || 'Select model'}
+            <select 
+              value={selectedModel} 
+              onChange={(e) => handleModelChange(e.target.value)}
+              disabled={isConnected || isLoadingModels}
+              className="model-select-hidden"
+            >
+              {availableModels.map(model => (
+                <option key={model} value={model}>{model}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="status-info">
+            <span className="status-badge" title={status}>
+              {isConnected ? '🟢' : '⚪'}
+            </span>
+            <span className="status-label">{isConnected ? 'Full access' : 'Disconnected'}</span>
+          </div>
+
+          {isConnected && (
+            <div className="token-info">
+              <span className="token-badge green">{Math.floor(tokenUsage.audioInputSeconds)}%</span>
+              <span className="token-badge blue">{Math.floor(tokenUsage.audioOutputSeconds * 10)}%</span>
+            </div>
+          )}
+
+          <button className="scroll-btn" onClick={() => transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth' })}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/>
+            </svg>
+          </button>
+        </div>
       </div>
+
+      {/* Error Toast */}
+      {error && (
+        <div className="error-toast">
+          {error}
+        </div>
+      )}
     </div>
   )
 }
