@@ -27,6 +27,10 @@ function App() {
   const [showModelSelector, setShowModelSelector] = useState(false)
   const [modelSearch, setModelSearch] = useState('')
   
+  // Settings panel
+  const [showSettings, setShowSettings] = useState(false)
+  const [sessionTime, setSessionTime] = useState(0)
+  
   const transcriptEndRef = useRef(null)
   
   const wsRef = useRef(null)
@@ -497,6 +501,24 @@ function App() {
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [showModelSelector])
 
+  // Format session duration as e.g. "2m 05s" / "1h 03m 05s"
+  const formatSessionTime = (totalSeconds) => {
+    const h = Math.floor(totalSeconds / 3600)
+    const m = Math.floor((totalSeconds % 3600) / 60)
+    const s = totalSeconds % 60
+    const pad = (n) => String(n).padStart(2, '0')
+    return h > 0 ? `${h}h ${pad(m)}m ${pad(s)}s` : `${m}m ${pad(s)}s`
+  }
+
+  // Tick the session timer once per second while connected
+  useEffect(() => {
+    if (!isConnected || !sessionStartTimeRef.current) return
+    const tick = () => setSessionTime(Math.floor((Date.now() - sessionStartTimeRef.current) / 1000))
+    tick()
+    const timer = setInterval(tick, 1000)
+    return () => clearInterval(timer)
+  }, [isConnected])
+
   // Auto-scroll to bottom when transcript updates
   useEffect(() => {
     transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -552,10 +574,42 @@ function App() {
 
   return (
     <div className="app">
-      {/* Session Info */}
-      {isConnected && sessionStartTimeRef.current && (
-        <div className="session-info">
-          Worked for {Math.floor((Date.now() - sessionStartTimeRef.current) / 1000)}s
+      {/* Top Bar */}
+      <div className="top-bar">
+        <div className="session-time">
+          {isConnected && sessionStartTimeRef.current ? (
+            <>Worked for {formatSessionTime(sessionTime)}</>
+          ) : (
+            <>Not started</>
+          )}
+        </div>
+        
+        <button 
+          className="settings-btn"
+          onClick={() => setShowSettings(!showSettings)}
+          title="Settings"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <circle cx="12" cy="12" r="3" strokeWidth="2"/>
+            <path d="M12 1v6m0 6v10M5.64 5.64l4.24 4.24m4.24 4.24l4.24 4.24M1 12h6m6 0h10M5.64 18.36l4.24-4.24m4.24-4.24l4.24-4.24" strokeWidth="2" strokeLinecap="round"/>
+          </svg>
+        </button>
+      </div>
+
+      {/* Settings Panel */}
+      {showSettings && (
+        <div className="settings-panel">
+          <div className="settings-header">
+            <h3>Settings</h3>
+            <button className="close-btn" onClick={() => setShowSettings(false)}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                <path d="M18 6L6 18M6 6l12 12" strokeWidth="2" strokeLinecap="round"/>
+              </svg>
+            </button>
+          </div>
+          <div className="settings-content">
+            <p className="settings-empty">Settings will be available soon...</p>
+          </div>
         </div>
       )}
 
