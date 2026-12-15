@@ -14,36 +14,20 @@ class Settings(BaseSettings):
     GOOGLE_API_KEY: str = os.getenv("GOOGLE_API_KEY", "")
     
     # Gemini Live Model Selection
-    # Latest models as of December 2026:
-    # Gemini 4 (Latest generation):
-    # - gemini-4-live (Latest - bidirectional voice/video for Live API)
-    # - gemini-4-carbon (Strongest reasoning)
-    # - gemini-4-neon (Frontier intelligence, fast)
-    # - gemini-4-hydrogen (Fast, efficient for coding)
-    # 
-    # Gemini 3 (Previous generation):
+    # Latest live audio models as of December 2026:
+    # - gemini-4-live (Latest - bidirectional voice/video)
     # - gemini-3.8-live (24 FPS avatars, affective dialogue)
     # - gemini-live-2.5-flash-native-audio (Stable GA baseline)
-    # 
-    # Older models:
     # - gemini-2.0-flash-exp (Experimental)
     # - gemini-1.5-flash (Older stable)
     # - gemini-1.5-pro (Older, most capable)
     MODEL_NAME: str = "gemini-4-live"
     
-    # Available models for live audio (ordered by recency - Gemini 4 first)
+    # Available models for live audio ONLY (no text-only models)
     AVAILABLE_MODELS: list = [
-        # Gemini 4 (Latest - December 2026)
         "gemini-4-live",                       # Latest - Live voice/video agent
-        "gemini-4-carbon",                     # Strongest reasoning (may need testing for live audio)
-        "gemini-4-neon",                       # Frontier intelligence
-        "gemini-4-hydrogen",                   # Fast & efficient
-        
-        # Gemini 3 (Previous generation)
         "gemini-3.8-live",                     # 24 FPS Live Avatar, affective dialogue
         "gemini-live-2.5-flash-native-audio",  # Stable GA baseline
-        
-        # Older models
         "gemini-2.0-flash-exp",                # Experimental
         "gemini-1.5-flash",                    # Older stable
         "gemini-1.5-pro"                       # Older, most capable
