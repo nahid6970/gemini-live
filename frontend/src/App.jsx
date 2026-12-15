@@ -73,8 +73,21 @@ function App() {
     fetchModels()
   }, [])
   
-  // Don't auto-connect - let user control when to connect
-  // This allows model selection and avoids premature connection
+  // Auto-connect on mount to warm up audio pipeline
+  // This eliminates the delay on first voice message
+  useEffect(() => {
+    const autoConnect = async () => {
+      if (!isConnected && !wsRef.current) {
+        console.log('🔥 Auto-connecting and warming up audio pipeline...')
+        await startConversation()
+      }
+    }
+    
+    // Connect after page loads
+    const timer = setTimeout(autoConnect, 1000)
+    
+    return () => clearTimeout(timer)
+  }, [])
 
   const fetchModels = async () => {
     try {
@@ -215,10 +228,34 @@ function App() {
           sessionStartTimeRef.current = Date.now()
         }
         
-        // Update status after a moment
+        // Send a silent audio packet to warm up the audio pipeline
+        // This reduces delay on first real audio message
         setTimeout(() => {
-          setStatus('Connected - Ready!')
-        }, 2000)
+          if (ws.readyState === WebSocket.OPEN) {
+            console.log('Warming up audio pipeline...')
+            
+            // Create a small silent audio buffer (100ms of silence)
+            const silentSamples = 1600 // 100ms at 16kHz
+            const silentInt16 = new Int16Array(silentSamples).fill(0)
+            const silentUint8 = new Uint8Array(silentInt16.buffer)
+            
+            // Convert to base64
+            let binary = ''
+            for (let i = 0; i < silentUint8.length; i++) {
+              binary += String.fromCharCode(silentUint8[i])
+            }
+            const silentBase64 = btoa(binary)
+            
+            // Send silent audio to warm up the pipeline
+            ws.send(JSON.stringify({
+              type: 'audio',
+              data: silentBase64
+            }))
+            
+            console.log('Audio pipeline warmed up!')
+            setStatus('Connected - Ready!')
+          }
+        }, 500)
       }
       
       ws.onmessage = (event) => {
@@ -305,22 +342,25 @@ function App() {
 
   // Capture and send audio to server
   const startAudioCapture = async () => {
-    // Ensure connection (should already be connected from auto-connect)
+    // Connection should already exist from auto-connect
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-      console.log('Connection lost, reconnecting...')
+      console.log('⚠️ Connection lost, reconnecting...')
+      setStatus('Reconnecting...')
       await startConversation()
       
-      // Wait briefly for connection
-      await new Promise(resolve => setTimeout(resolve, 500))
+      // Brief wait for connection + audio warm-up
+      await new Promise(resolve => setTimeout(resolve, 800))
       
       if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-        setError('Failed to connect to server. Please check if backend is running.')
+        setError('Failed to connect. Check if backend is running on port 8000.')
+        setStatus('Connection failed')
         return
       }
     }
     
     try {
-      console.log('Requesting microphone access...')
+      setStatus('Requesting microphone...')
+      console.log('🎤 Requesting microphone access...')
       
       // Get microphone access
       const stream = await navigator.mediaDevices.getUserMedia({ 
