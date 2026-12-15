@@ -670,22 +670,6 @@ function App() {
               </span>
             </div>
           )}
-
-          <button className="scroll-btn" onClick={() => transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth' })} title="Scroll to bottom">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/>
-            </svg>
-          </button>
-
-          <button 
-            className="dropdown-btn" 
-            onClick={() => setShowModelSelector(!showModelSelector)}
-            title="Options"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/>
-            </svg>
-          </button>
         </div>
       </div>
 
