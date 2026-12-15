@@ -196,6 +196,11 @@ function App() {
       ws.onopen = () => {
         setIsConnected(true)
         setStatus('Connected - Ready to chat!')
+        
+        // Initialize session timer if not already set
+        if (!sessionStartTimeRef.current) {
+          sessionStartTimeRef.current = Date.now()
+        }
       }
       
       ws.onmessage = (event) => {
@@ -431,9 +436,23 @@ function App() {
   }, [transcript])
 
   // Send text message
-  const sendTextMessage = () => {
-    if (!textInput.trim() || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+  const sendTextMessage = async () => {
+    if (!textInput.trim()) {
       return
+    }
+
+    // Auto-connect if not connected
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+      console.log('Not connected, connecting first...')
+      await startConversation()
+      
+      // Wait a moment for connection to establish
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      
+      if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+        setError('Failed to connect to server')
+        return
+      }
     }
 
     console.log('Sending text message:', textInput)
@@ -543,13 +562,13 @@ function App() {
             onKeyPress={handleKeyPress}
             placeholder="Ask anything, @ files, $ skills, / commands"
             className="chat-input"
-            disabled={!isConnected}
           />
 
           <button 
             className="send-btn"
             onClick={sendTextMessage}
-            disabled={!textInput.trim() || !isConnected}
+            disabled={!textInput.trim()}
+            title={isConnected ? "Send message" : "Send (will auto-connect)"}
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
               <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
