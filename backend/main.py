@@ -1,0 +1,260 @@
+"""
+FastAPI backend for Gemini Live Voice Chat
+Handles WebSocket connections and proxies to Google's Gemini Live API
+"""
+
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+import asyncio
+import websockets
+import json
+import base64
+from typing import Optional
+import logging
+from config import settings
+
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+app = FastAPI(title="Gemini Live API Server")
+
+# CORS middleware for React frontend
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://localhost:3000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/")
+async def root():
+    """Health check endpoint"""
+    return {
+        "status": "online",
+        "service": "Gemini Live API Server",
+        "model": settings.MODEL_NAME
+    }
+
+
+@app.get("/models")
+async def get_models():
+    """Get available models"""
+    return {
+        "models": settings.AVAILABLE_MODELS,
+        "current": settings.MODEL_NAME
+    }
+
+
+@app.post("/set-model/{model_name}")
+async def set_model(model_name: str):
+    """Set the active model"""
+    if model_name not in settings.AVAILABLE_MODELS:
+        return {"error": "Model not supported", "available": settings.AVAILABLE_MODELS}
+    
+    settings.MODEL_NAME = model_name
+    return {"success": True, "model": settings.MODEL_NAME}
+
+
+@app.websocket("/ws/gemini")
+async def websocket_endpoint(websocket: WebSocket):
+    """
+    WebSocket endpoint that connects client to Gemini Live API
+    Handles bidirectional streaming of audio and text
+    """
+    await websocket.accept()
+    logger.info("Client connected")
+    
+    gemini_ws: Optional[websockets.WebSocketClientProtocol] = None
+    
+    try:
+        # Connect to Gemini Live API
+        gemini_uri = f"{settings.GEMINI_WS_URL}?key={settings.GOOGLE_API_KEY}"
+        
+        async with websockets.connect(
+            gemini_uri,
+            extra_headers={"Content-Type": "application/json"}
+        ) as gemini_ws:
+            logger.info(f"Connected to Gemini Live API: {settings.MODEL_NAME}")
+            
+            # Send initial setup message to Gemini
+            setup_message = {
+                "setup": {
+                    "model": f"models/{settings.MODEL_NAME}",
+                    "generationConfig": {
+                        "responseModalities": ["AUDIO"]
+                    },
+                    "systemInstruction": {
+                        "parts": [
+                            {
+                                "text": settings.SYSTEM_INSTRUCTION
+                            }
+                        ]
+                    },
+                    "outputAudioTranscription": {}
+                }
+            }
+            
+            await gemini_ws.send(json.dumps(setup_message))
+            logger.info("Sent setup message to Gemini")
+            
+            # Wait for setup confirmation
+            setup_response = await gemini_ws.recv()
+            logger.info(f"Setup response: {setup_response}")
+            
+            # Create tasks for bidirectional communication
+            async def forward_client_to_gemini():
+                """Forward messages from client to Gemini API"""
+                try:
+                    audio_count = 0
+                    while True:
+                        # Receive from client (audio chunks or text)
+                        client_message = await websocket.receive_text()
+                        data = json.loads(client_message)
+                        
+                        # Format message for Gemini API
+                        if data.get("type") == "audio":
+                            audio_count += 1
+                            if audio_count % 50 == 0:
+                                logger.info(f"Sent {audio_count} audio chunks to Gemini")
+                            
+                            # Audio chunk from client
+                            gemini_message = {
+                                "realtimeInput": {
+                                    "audio": {
+                                        "data": data["data"],  # base64 encoded audio
+                                        "mimeType": "audio/pcm;rate=16000"
+                                    }
+                                }
+                            }
+                        elif data.get("type") == "text":
+                            logger.info(f"Received text from client: {data.get('text', '')}")
+                            # Text input from client
+                            gemini_message = {
+                                "realtimeInput": {
+                                    "text": data["text"]
+                                }
+                            }
+                        else:
+                            continue
+                        
+                        await gemini_ws.send(json.dumps(gemini_message))
+                        
+                except WebSocketDisconnect:
+                    logger.info("Client disconnected")
+                except Exception as e:
+                    logger.error(f"Error forwarding to Gemini: {e}", exc_info=True)
+            
+            async def forward_gemini_to_client():
+                """Forward responses from Gemini API to client"""
+                try:
+                    response_count = 0
+                    while True:
+                        # Receive from Gemini
+                        gemini_response = await gemini_ws.recv()
+                        response_data = json.loads(gemini_response)
+                        
+                        response_count += 1
+                        logger.info(f"Response #{response_count} from Gemini: {list(response_data.keys())}")
+                        
+                        # Parse and forward to client
+                        if "serverContent" in response_data:
+                            server_content = response_data["serverContent"]
+                            logger.info(f"Server content keys: {list(server_content.keys())}")
+                            
+                            # Check for audio data
+                            if "modelTurn" in server_content:
+                                model_turn = server_content["modelTurn"]
+                                
+                                for part in model_turn.get("parts", []):
+                                    # Audio response
+                                    if "inlineData" in part:
+                                        inline_data = part["inlineData"]
+                                        if "audio" in inline_data.get("mimeType", ""):
+                                            logger.info("Sending audio to client")
+                                            await websocket.send_json({
+                                                "type": "audio",
+                                                "data": inline_data["data"]
+                                            })
+                                    
+                                    # Text response (direct text)
+                                    if "text" in part:
+                                        logger.info(f"AI text: {part['text']}")
+                                        await websocket.send_json({
+                                            "type": "text",
+                                            "text": part["text"]
+                                        })
+                            
+                            # Output transcription (AI speaking)
+                            if "outputTranscription" in server_content:
+                                text = server_content["outputTranscription"].get("text", "")
+                                if text:
+                                    logger.info(f"AI transcript: {text}")
+                                    await websocket.send_json({
+                                        "type": "text",
+                                        "text": text
+                                    })
+                            
+                            # Input transcription (user speaking)
+                            if "inputTranscription" in server_content:
+                                text = server_content["inputTranscription"].get("text", "")
+                                if text:
+                                    logger.info(f"User transcript: {text}")
+                                    await websocket.send_json({
+                                        "type": "user_transcript",
+                                        "text": text
+                                    })
+                            
+                            # Turn complete
+                            if server_content.get("turnComplete"):
+                                logger.info("Turn complete")
+                                await websocket.send_json({
+                                    "type": "turn_complete"
+                                })
+                        
+                        # Setup complete
+                        elif "setupComplete" in response_data:
+                            logger.info("Setup complete")
+                        
+                        # Handle tool calls if needed
+                        elif "toolCall" in response_data:
+                            logger.info("Tool call received")
+                            await websocket.send_json({
+                                "type": "tool_call",
+                                "data": response_data["toolCall"]
+                            })
+                        
+                except websockets.exceptions.ConnectionClosed:
+                    logger.info("Gemini connection closed")
+                except Exception as e:
+                    logger.error(f"Error forwarding from Gemini: {e}", exc_info=True)
+            
+            # Run both tasks concurrently
+            await asyncio.gather(
+                forward_client_to_gemini(),
+                forward_gemini_to_client()
+            )
+            
+    except websockets.exceptions.WebSocketException as e:
+        logger.error(f"WebSocket error: {e}")
+        await websocket.send_json({
+            "type": "error",
+            "message": f"Connection error: {str(e)}"
+        })
+    except Exception as e:
+        logger.error(f"Unexpected error: {e}")
+        await websocket.send_json({
+            "type": "error",
+            "message": f"Server error: {str(e)}"
+        })
+    finally:
+        if gemini_ws and not gemini_ws.closed:
+            await gemini_ws.close()
+        logger.info("Connection cleaned up")
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)

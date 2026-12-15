@@ -1,0 +1,457 @@
+import { useState, useRef, useEffect } from 'react'
+import './App.css'
+
+function App() {
+  const [isConnected, setIsConnected] = useState(false)
+  const [isRecording, setIsRecording] = useState(false)
+  const [transcript, setTranscript] = useState([])
+  const [status, setStatus] = useState('Disconnected')
+  const [error, setError] = useState(null)
+  const [availableModels, setAvailableModels] = useState([])
+  const [selectedModel, setSelectedModel] = useState('')
+  const [isLoadingModels, setIsLoadingModels] = useState(true)
+  const [textInput, setTextInput] = useState('')
+  
+  const wsRef = useRef(null)
+  const mediaStreamRef = useRef(null)
+  const audioContextRef = useRef(null)
+  const processorRef = useRef(null)
+  const audioQueueRef = useRef([])
+  const isPlayingRef = useRef(false)
+
+  // Initialize audio context for playback
+  const initAudioPlayback = () => {
+    if (!audioContextRef.current) {
+      audioContextRef.current = new (window.AudioContext || window.webkitAudioContext)({
+        sampleRate: 24000
+      })
+    }
+  }
+
+  // Load available models on mount
+  useEffect(() => {
+    fetchModels()
+  }, [])
+
+  const fetchModels = async () => {
+    try {
+      const response = await fetch('http://localhost:8000/models')
+      const data = await response.json()
+      setAvailableModels(data.models)
+      setSelectedModel(data.current)
+      setIsLoadingModels(false)
+    } catch (err) {
+      console.error('Error fetching models:', err)
+      setError('Could not load models. Make sure backend is running.')
+      setIsLoadingModels(false)
+    }
+  }
+
+  const handleModelChange = async (modelName) => {
+    if (isConnected) {
+      setError('Please disconnect before changing models')
+      return
+    }
+
+    try {
+      const response = await fetch(`http://localhost:8000/set-model/${modelName}`, {
+        method: 'POST'
+      })
+      const data = await response.json()
+      
+      if (data.success) {
+        setSelectedModel(modelName)
+        setError(null)
+      } else {
+        setError(data.error || 'Failed to change model')
+      }
+    } catch (err) {
+      console.error('Error changing model:', err)
+      setError('Failed to change model')
+    }
+  }
+
+  // Play audio received from Gemini
+  const playAudio = async (base64Audio) => {
+    try {
+      initAudioPlayback()
+      const audioContext = audioContextRef.current
+      
+      // Decode base64 to binary
+      const binaryString = atob(base64Audio)
+      const bytes = new Uint8Array(binaryString.length)
+      for (let i = 0; i < binaryString.length; i++) {
+        bytes[i] = binaryString.charCodeAt(i)
+      }
+      
+      // Convert PCM to AudioBuffer
+      const int16Array = new Int16Array(bytes.buffer)
+      const float32Array = new Float32Array(int16Array.length)
+      
+      // Convert 16-bit PCM to float32 (-1 to 1)
+      for (let i = 0; i < int16Array.length; i++) {
+        float32Array[i] = int16Array[i] / 32768.0
+      }
+      
+      // Create audio buffer
+      const audioBuffer = audioContext.createBuffer(1, float32Array.length, 24000)
+      audioBuffer.getChannelData(0).set(float32Array)
+      
+      // Queue for playback
+      audioQueueRef.current.push(audioBuffer)
+      
+      if (!isPlayingRef.current) {
+        playNextInQueue()
+      }
+    } catch (err) {
+      console.error('Error playing audio:', err)
+    }
+  }
+
+  // Play next audio buffer in queue
+  const playNextInQueue = () => {
+    if (audioQueueRef.current.length === 0) {
+      isPlayingRef.current = false
+      return
+    }
+    
+    isPlayingRef.current = true
+    const audioBuffer = audioQueueRef.current.shift()
+    const audioContext = audioContextRef.current
+    
+    const source = audioContext.createBufferSource()
+    source.buffer = audioBuffer
+    source.connect(audioContext.destination)
+    
+    source.onended = () => {
+      playNextInQueue()
+    }
+    
+    source.start(0)
+  }
+
+  // Connect to WebSocket and start conversation
+  const startConversation = async () => {
+    try {
+      setError(null)
+      setStatus('Requesting microphone access...')
+      
+      // Get microphone access
+      const stream = await navigator.mediaDevices.getUserMedia({ 
+        audio: {
+          sampleRate: 16000,
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true
+        } 
+      })
+      
+      mediaStreamRef.current = stream
+      setStatus('Connecting to server...')
+      
+      // Connect to WebSocket
+      const ws = new WebSocket('ws://localhost:8000/ws/gemini')
+      wsRef.current = ws
+      
+      ws.onopen = () => {
+        setIsConnected(true)
+        setStatus('Connected - Start speaking!')
+        startAudioCapture(stream)
+      }
+      
+      ws.onmessage = (event) => {
+        const data = JSON.parse(event.data)
+        console.log('Received from server:', data.type)
+        
+        if (data.type === 'audio') {
+          // Play audio response
+          console.log('Playing audio response')
+          playAudio(data.data)
+        } else if (data.type === 'text') {
+          // Display transcript
+          console.log('AI said:', data.text)
+          setTranscript(prev => [...prev, { role: 'assistant', text: data.text }])
+        } else if (data.type === 'turn_complete') {
+          console.log('AI finished speaking')
+        } else if (data.type === 'error') {
+          console.error('Server error:', data.message)
+          setError(data.message)
+          setStatus('Error occurred')
+        }
+      }
+      
+      ws.onerror = (err) => {
+        console.error('WebSocket error:', err)
+        setError('Connection error. Make sure the backend is running on port 8000.')
+        setStatus('Connection failed')
+      }
+      
+      ws.onclose = () => {
+        setIsConnected(false)
+        setIsRecording(false)
+        setStatus('Disconnected')
+        stopAudioCapture()
+      }
+      
+    } catch (err) {
+      console.error('Error starting conversation:', err)
+      setError(err.message || 'Failed to access microphone')
+      setStatus('Error')
+    }
+  }
+
+  // Capture and send audio to server
+  const startAudioCapture = (stream) => {
+    console.log('Starting audio capture...')
+    const audioContext = new (window.AudioContext || window.webkitAudioContext)({
+      sampleRate: 16000
+    })
+    
+    const source = audioContext.createMediaStreamSource(stream)
+    const processor = audioContext.createScriptProcessor(4096, 1, 1)
+    
+    let chunkCount = 0
+    processor.onaudioprocess = (e) => {
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        const inputData = e.inputBuffer.getChannelData(0)
+        
+        // Check audio level
+        const audioLevel = Math.max(...inputData.map(Math.abs))
+        if (chunkCount % 50 === 0) {
+          console.log('Audio level:', audioLevel.toFixed(4))
+        }
+        chunkCount++
+        
+        // Convert float32 to int16 PCM
+        const int16Array = new Int16Array(inputData.length)
+        for (let i = 0; i < inputData.length; i++) {
+          const s = Math.max(-1, Math.min(1, inputData[i]))
+          int16Array[i] = s < 0 ? s * 0x8000 : s * 0x7FFF
+        }
+        
+        // Convert to base64
+        const uint8Array = new Uint8Array(int16Array.buffer)
+        let binary = ''
+        for (let i = 0; i < uint8Array.length; i++) {
+          binary += String.fromCharCode(uint8Array[i])
+        }
+        const base64 = btoa(binary)
+        
+        // Send to server
+        wsRef.current.send(JSON.stringify({
+          type: 'audio',
+          data: base64
+        }))
+      }
+    }
+    
+    source.connect(processor)
+    processor.connect(audioContext.destination)
+    
+    processorRef.current = { audioContext, source, processor }
+    setIsRecording(true)
+    console.log('Audio capture started successfully')
+  }
+
+  // Stop audio capture
+  const stopAudioCapture = () => {
+    if (processorRef.current) {
+      const { audioContext, source, processor } = processorRef.current
+      processor.disconnect()
+      source.disconnect()
+      audioContext.close()
+      processorRef.current = null
+    }
+    
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach(track => track.stop())
+      mediaStreamRef.current = null
+    }
+    
+    setIsRecording(false)
+  }
+
+  // End conversation
+  const endConversation = () => {
+    if (wsRef.current) {
+      wsRef.current.close()
+      wsRef.current = null
+    }
+    
+    stopAudioCapture()
+    
+    if (audioContextRef.current) {
+      audioContextRef.current.close()
+      audioContextRef.current = null
+    }
+    
+    audioQueueRef.current = []
+    isPlayingRef.current = false
+  }
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      endConversation()
+    }
+  }, [])
+
+  // Send text message
+  const sendTextMessage = () => {
+    if (!textInput.trim() || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+      return
+    }
+
+    console.log('Sending text message:', textInput)
+    
+    // Add to transcript
+    setTranscript(prev => [...prev, { role: 'user', text: textInput }])
+    
+    // Send to server
+    wsRef.current.send(JSON.stringify({
+      type: 'text',
+      text: textInput
+    }))
+    
+    setTextInput('')
+  }
+
+  const handleKeyPress = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      sendTextMessage()
+    }
+  }
+
+  return (
+    <div className="app">
+      <header className="header">
+        <h1>🎤 Gemini Live Voice Chat</h1>
+        <p className="subtitle">Real-time AI conversation powered by Google Gemini</p>
+      </header>
+
+      <div className="main-content">
+        <div className="model-selector">
+          <label htmlFor="model-select">
+            <span className="label-icon">🤖</span>
+            AI Model:
+          </label>
+          <select 
+            id="model-select"
+            value={selectedModel} 
+            onChange={(e) => handleModelChange(e.target.value)}
+            disabled={isConnected || isLoadingModels}
+            className="model-dropdown"
+          >
+            {availableModels.map(model => (
+              <option key={model} value={model}>
+                {model}
+              </option>
+            ))}
+          </select>
+          {isConnected && (
+            <span className="model-hint">Disconnect to change model</span>
+          )}
+        </div>
+
+        <div className="status-card">
+          <div className={`status-indicator ${isConnected ? 'connected' : 'disconnected'}`}>
+            <div className="pulse"></div>
+          </div>
+          <div className="status-text">
+            <span className="status-label">Status:</span>
+            <span className={`status-value ${isConnected ? 'active' : ''}`}>
+              {status}
+            </span>
+          </div>
+          {isRecording && (
+            <div className="recording-indicator">
+              <span className="recording-dot"></span>
+              Recording...
+            </div>
+          )}
+        </div>
+
+        {error && (
+          <div className="error-card">
+            <strong>⚠️ Error:</strong> {error}
+          </div>
+        )}
+
+        <div className="controls">
+          {!isConnected ? (
+            <button 
+              className="btn btn-primary btn-large"
+              onClick={startConversation}
+            >
+              <span className="btn-icon">🎙️</span>
+              Start Conversation
+            </button>
+          ) : (
+            <div style={{display: 'flex', gap: '1rem', flexDirection: 'column', alignItems: 'stretch', width: '100%'}}>
+              <div className="text-input-container">
+                <input
+                  type="text"
+                  value={textInput}
+                  onChange={(e) => setTextInput(e.target.value)}
+                  onKeyPress={handleKeyPress}
+                  placeholder="Type a message and press Enter..."
+                  className="text-input"
+                  disabled={!isConnected}
+                />
+                <button 
+                  className="btn btn-send"
+                  onClick={sendTextMessage}
+                  disabled={!textInput.trim() || !isConnected}
+                >
+                  <span className="btn-icon">📤</span>
+                  Send
+                </button>
+              </div>
+              <button 
+                className="btn btn-danger btn-large"
+                onClick={endConversation}
+                style={{alignSelf: 'center'}}
+              >
+                <span className="btn-icon">🛑</span>
+                End Conversation
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="transcript-container">
+          <h3>Conversation Transcript</h3>
+          {transcript.length === 0 ? (
+            <p className="transcript-empty">
+              No conversation yet. Click "Start Conversation" to begin.
+            </p>
+          ) : (
+            <div className="transcript">
+              {transcript.map((msg, idx) => (
+                <div key={idx} className={`message ${msg.role}`}>
+                  <span className="message-role">
+                    {msg.role === 'assistant' ? '🤖 AI' : '👤 You'}:
+                  </span>
+                  <span className="message-text">{msg.text}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="info-card">
+          <h4>💡 How to use:</h4>
+          <ol>
+            <li>Click "Start Conversation" and allow microphone access</li>
+            <li>Speak naturally - the AI will listen and respond</li>
+            <li>The AI's voice responses will play automatically</li>
+            <li>Click "End Conversation" when done</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export default App
