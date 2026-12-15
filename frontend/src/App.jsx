@@ -72,6 +72,9 @@ function App() {
   useEffect(() => {
     fetchModels()
   }, [])
+  
+  // Don't auto-connect - let user control when to connect
+  // This allows model selection and avoids premature connection
 
   const fetchModels = async () => {
     try {
@@ -88,12 +91,14 @@ function App() {
   }
 
   const handleModelChange = async (modelName) => {
-    if (isConnected) {
-      setError('Please disconnect before changing models')
-      return
-    }
-
     try {
+      // Disconnect if currently connected
+      if (isConnected) {
+        console.log('Disconnecting to change model...')
+        endConversation()
+        await new Promise(resolve => setTimeout(resolve, 500))
+      }
+      
       const response = await fetch(`http://localhost:8000/set-model/${modelName}`, {
         method: 'POST'
       })
@@ -104,6 +109,13 @@ function App() {
         setError(null)
         setShowModelSelector(false)
         setModelSearch('')
+        
+        // Reconnect with new model if was connected
+        if (isConnected) {
+          console.log('Reconnecting with new model...')
+          await new Promise(resolve => setTimeout(resolve, 500))
+          await startConversation()
+        }
       } else {
         setError(data.error || 'Failed to change model')
       }
@@ -195,12 +207,18 @@ function App() {
       
       ws.onopen = () => {
         setIsConnected(true)
-        setStatus('Connected - Ready to chat!')
+        setStatus('Initializing AI...')
+        console.log('✅ Connected - Initializing Gemini API...')
         
         // Initialize session timer if not already set
         if (!sessionStartTimeRef.current) {
           sessionStartTimeRef.current = Date.now()
         }
+        
+        // Update status after a moment
+        setTimeout(() => {
+          setStatus('Connected - Ready!')
+        }, 2000)
       }
       
       ws.onmessage = (event) => {
@@ -287,16 +305,16 @@ function App() {
 
   // Capture and send audio to server
   const startAudioCapture = async () => {
-    // Auto-connect if not connected
+    // Ensure connection (should already be connected from auto-connect)
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-      console.log('Not connected, connecting first...')
+      console.log('Connection lost, reconnecting...')
       await startConversation()
       
-      // Wait for connection to establish
-      await new Promise(resolve => setTimeout(resolve, 1000))
+      // Wait briefly for connection
+      await new Promise(resolve => setTimeout(resolve, 500))
       
       if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-        setError('Failed to connect to server')
+        setError('Failed to connect to server. Please check if backend is running.')
         return
       }
     }
@@ -589,8 +607,9 @@ function App() {
         <div className="bottom-bar">
           <div 
             className="model-info" 
-            onClick={() => !isConnected && setShowModelSelector(!showModelSelector)}
-            style={{cursor: isConnected ? 'not-allowed' : 'pointer', opacity: isConnected ? 0.5 : 1}}
+            onClick={() => setShowModelSelector(!showModelSelector)}
+            style={{cursor: 'pointer'}}
+            title="Click to change model"
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style={{marginRight: '6px'}}>
               <circle cx="12" cy="12" r="3" fill="#8B5CF6"/>
