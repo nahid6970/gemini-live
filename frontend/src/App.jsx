@@ -23,6 +23,10 @@ function App() {
   const audioChunksSentRef = useRef(0)
   const sessionStartTimeRef = useRef(null)
   
+  // Model selector popup
+  const [showModelSelector, setShowModelSelector] = useState(false)
+  const [modelSearch, setModelSearch] = useState('')
+  
   const transcriptEndRef = useRef(null)
   
   const wsRef = useRef(null)
@@ -98,6 +102,8 @@ function App() {
       if (data.success) {
         setSelectedModel(modelName)
         setError(null)
+        setShowModelSelector(false)
+        setModelSearch('')
       } else {
         setError(data.error || 'Failed to change model')
       }
@@ -106,6 +112,10 @@ function App() {
       setError('Failed to change model')
     }
   }
+  
+  const filteredModels = availableModels.filter(model =>
+    model.toLowerCase().includes(modelSearch.toLowerCase())
+  )
 
   // Play audio received from Gemini
   const playAudio = async (base64Audio) => {
@@ -391,6 +401,18 @@ function App() {
       endConversation()
     }
   }, [])
+  
+  // Close model selector on click outside
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (showModelSelector && !e.target.closest('.model-info') && !e.target.closest('.model-selector-popup')) {
+        setShowModelSelector(false)
+      }
+    }
+    
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [showModelSelector])
 
   // Auto-scroll to bottom when transcript updates
   useEffect(() => {
@@ -434,7 +456,7 @@ function App() {
   return (
     <div className="app">
       {/* Session Info */}
-      {isConnected && (
+      {isConnected && sessionStartTimeRef.current && (
         <div className="session-info">
           Worked for {Math.floor((Date.now() - sessionStartTimeRef.current) / 1000)}s
         </div>
@@ -485,15 +507,14 @@ function App() {
         {/* Input Bar */}
         <div className="input-bar">
           <div className="input-actions">
-            <button className="action-btn" title="Attach file">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
-            </button>
-            <button className="action-btn" title="Voice input" onClick={isConnected ? endConversation : startConversation}>
+            <button 
+              className={`action-btn mic-btn ${isRecording ? 'recording' : ''}`}
+              title={isRecording ? "Stop recording" : "Start recording"}
+              onClick={isConnected ? endConversation : startConversation}
+            >
               {isRecording ? (
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                  <rect x="6" y="6" width="12" height="12" rx="2"/>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+                  <rect x="4" y="4" width="16" height="16" rx="2"/>
                 </svg>
               ) : (
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor">
@@ -501,13 +522,6 @@ function App() {
                   <path d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
                 </svg>
               )}
-            </button>
-            <button className="action-btn" title="Add image">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-                <circle cx="8.5" cy="8.5" r="1.5" fill="currentColor"/>
-                <path d="M21 15l-5-5L5 21" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
             </button>
           </div>
 
@@ -534,22 +548,57 @@ function App() {
 
         {/* Bottom Bar */}
         <div className="bottom-bar">
-          <div className="model-info">
+          <div 
+            className="model-info" 
+            onClick={() => !isConnected && setShowModelSelector(!showModelSelector)}
+            style={{cursor: isConnected ? 'not-allowed' : 'pointer', opacity: isConnected ? 0.5 : 1}}
+          >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style={{marginRight: '6px'}}>
-              <path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/>
+              <circle cx="12" cy="12" r="3" fill="#8B5CF6"/>
+              <circle cx="12" cy="12" r="10" fill="none" stroke="#8B5CF6" strokeWidth="2"/>
             </svg>
             {selectedModel || 'Select model'}
-            <select 
-              value={selectedModel} 
-              onChange={(e) => handleModelChange(e.target.value)}
-              disabled={isConnected || isLoadingModels}
-              className="model-select-hidden"
-            >
-              {availableModels.map(model => (
-                <option key={model} value={model}>{model}</option>
-              ))}
-            </select>
           </div>
+
+          {showModelSelector && (
+            <div className="model-selector-popup">
+              <div className="model-selector-header">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)'}}>
+                  <circle cx="11" cy="11" r="8" strokeWidth="2"/>
+                  <path d="M21 21l-4.35-4.35" strokeWidth="2" strokeLinecap="round"/>
+                </svg>
+                <input
+                  type="text"
+                  placeholder="Search models..."
+                  value={modelSearch}
+                  onChange={(e) => setModelSearch(e.target.value)}
+                  className="model-search-input"
+                  autoFocus
+                />
+              </div>
+              <div className="model-list">
+                {filteredModels.map((model, idx) => (
+                  <div
+                    key={model}
+                    className={`model-item ${selectedModel === model ? 'selected' : ''}`}
+                    onClick={() => handleModelChange(model)}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" className="model-icon">
+                      <circle cx="12" cy="12" r="10" fill="#8B5CF6"/>
+                      <path d="M12 8v8M8 12h8" stroke="white" strokeWidth="2" strokeLinecap="round"/>
+                    </svg>
+                    <span className="model-name">{model}</span>
+                    {selectedModel === model && (
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" className="check-icon">
+                        <polyline points="20 6 9 17 4 12" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+                      </svg>
+                    )}
+                    <span className="model-shortcut">Ctrl+{idx + 1}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="status-info">
             <span className="status-badge" title={status}>
@@ -560,12 +609,29 @@ function App() {
 
           {isConnected && (
             <div className="token-info">
-              <span className="token-badge green">{Math.floor(tokenUsage.audioInputSeconds)}%</span>
-              <span className="token-badge blue">{Math.floor(tokenUsage.audioOutputSeconds * 10)}%</span>
+              <span className="token-badge green" title={`Audio input: ${tokenUsage.audioInputSeconds.toFixed(1)}s`}>
+                {Math.floor(tokenUsage.audioInputSeconds)}s
+              </span>
+              <span className="token-badge blue" title={`Audio output: ${tokenUsage.audioOutputSeconds.toFixed(1)}s`}>
+                {Math.floor(tokenUsage.audioOutputSeconds)}s
+              </span>
+              <span className="token-badge cost" title="Estimated cost">
+                ${tokenUsage.totalCost.toFixed(4)}
+              </span>
             </div>
           )}
 
-          <button className="scroll-btn" onClick={() => transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth' })}>
+          <button className="scroll-btn" onClick={() => transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth' })} title="Scroll to bottom">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/>
+            </svg>
+          </button>
+
+          <button 
+            className="dropdown-btn" 
+            onClick={() => setShowModelSelector(!showModelSelector)}
+            title="Options"
+          >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
               <path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/>
             </svg>
