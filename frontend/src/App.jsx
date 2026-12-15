@@ -187,29 +187,15 @@ function App() {
   const startConversation = async () => {
     try {
       setError(null)
-      setStatus('Requesting microphone access...')
-      
-      // Get microphone access
-      const stream = await navigator.mediaDevices.getUserMedia({ 
-        audio: {
-          sampleRate: 16000,
-          channelCount: 1,
-          echoCancellation: true,
-          noiseSuppression: true
-        } 
-      })
-      
-      mediaStreamRef.current = stream
       setStatus('Connecting to server...')
       
-      // Connect to WebSocket
+      // Connect to WebSocket without microphone first
       const ws = new WebSocket('ws://localhost:8000/ws/gemini')
       wsRef.current = ws
       
       ws.onopen = () => {
         setIsConnected(true)
-        setStatus('Connected - Start speaking!')
-        startAudioCapture(stream)
+        setStatus('Connected - Ready to chat!')
       }
       
       ws.onmessage = (event) => {
@@ -295,17 +281,37 @@ function App() {
   }
 
   // Capture and send audio to server
-  const startAudioCapture = (stream) => {
-    console.log('Starting audio capture...')
-    audioChunksSentRef.current = 0
-    sessionStartTimeRef.current = Date.now()
+  const startAudioCapture = async () => {
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+      setError('Not connected to server')
+      return
+    }
     
-    const audioContext = new (window.AudioContext || window.webkitAudioContext)({
-      sampleRate: 16000
-    })
-    
-    const source = audioContext.createMediaStreamSource(stream)
-    const processor = audioContext.createScriptProcessor(4096, 1, 1)
+    try {
+      console.log('Requesting microphone access...')
+      
+      // Get microphone access
+      const stream = await navigator.mediaDevices.getUserMedia({ 
+        audio: {
+          sampleRate: 16000,
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true
+        } 
+      })
+      
+      mediaStreamRef.current = stream
+      
+      console.log('Starting audio capture...')
+      audioChunksSentRef.current = 0
+      sessionStartTimeRef.current = sessionStartTimeRef.current || Date.now()
+      
+      const audioContext = new (window.AudioContext || window.webkitAudioContext)({
+        sampleRate: 16000
+      })
+      
+      const source = audioContext.createMediaStreamSource(stream)
+      const processor = audioContext.createScriptProcessor(4096, 1, 1)
     
     let chunkCount = 0
     processor.onaudioprocess = (e) => {
@@ -354,6 +360,11 @@ function App() {
     processorRef.current = { audioContext, source, processor }
     setIsRecording(true)
     console.log('Audio capture started successfully')
+    
+    } catch (err) {
+      console.error('Error starting audio capture:', err)
+      setError(err.message || 'Failed to access microphone')
+    }
   }
 
   // Stop audio capture
@@ -510,7 +521,7 @@ function App() {
             <button 
               className={`action-btn mic-btn ${isRecording ? 'recording' : ''}`}
               title={isRecording ? "Stop recording" : "Start recording"}
-              onClick={isConnected ? endConversation : startConversation}
+              onClick={isRecording ? stopAudioCapture : (isConnected ? startAudioCapture : startConversation)}
             >
               {isRecording ? (
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
@@ -601,20 +612,40 @@ function App() {
           )}
 
           <div className="status-info">
-            <span className="status-badge" title={status}>
-              {isConnected ? '🟢' : '⚪'}
-            </span>
-            <span className="status-label">{isConnected ? 'Full access' : 'Disconnected'}</span>
+            <svg 
+              width="16" 
+              height="16" 
+              viewBox="0 0 24 24" 
+              fill={isConnected ? "#22c55e" : "#6b7280"}
+              title={isConnected ? "Connected" : "Disconnected"}
+            >
+              <circle cx="12" cy="12" r="2"/>
+              <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" 
+                stroke={isConnected ? "#22c55e" : "#6b7280"} 
+                strokeWidth="2" 
+                strokeLinecap="round"
+              />
+            </svg>
           </div>
 
           {isConnected && (
             <div className="token-info">
-              <span className="token-badge green" title={`Audio input: ${tokenUsage.audioInputSeconds.toFixed(1)}s`}>
-                {Math.floor(tokenUsage.audioInputSeconds)}s
-              </span>
-              <span className="token-badge blue" title={`Audio output: ${tokenUsage.audioOutputSeconds.toFixed(1)}s`}>
-                {Math.floor(tokenUsage.audioOutputSeconds)}s
-              </span>
+              <div className="token-group">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style={{color: '#22c55e'}}>
+                  <circle cx="12" cy="12" r="10"/>
+                </svg>
+                <span className="token-badge green" title={`Audio input: ${tokenUsage.audioInputSeconds.toFixed(1)}s`}>
+                  {Math.floor(tokenUsage.audioInputSeconds)}s
+                </span>
+              </div>
+              <div className="token-group">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style={{color: '#3b82f6'}}>
+                  <circle cx="12" cy="12" r="10"/>
+                </svg>
+                <span className="token-badge blue" title={`Audio output: ${tokenUsage.audioOutputSeconds.toFixed(1)}s`}>
+                  {Math.floor(tokenUsage.audioOutputSeconds)}s
+                </span>
+              </div>
               <span className="token-badge cost" title="Estimated cost">
                 ${tokenUsage.totalCost.toFixed(4)}
               </span>
