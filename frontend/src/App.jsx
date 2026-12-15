@@ -326,16 +326,12 @@ function App() {
   return (
     <div className="app">
       <header className="header">
-        <h1>🎤 Gemini Live Voice Chat</h1>
-        <p className="subtitle">Real-time AI conversation powered by Google Gemini</p>
+        <h1>🎤 Gemini Live</h1>
       </header>
 
       <div className="main-content">
         <div className="model-selector">
-          <label htmlFor="model-select">
-            <span className="label-icon">🤖</span>
-            AI Model:
-          </label>
+          <label htmlFor="model-select">AI Model:</label>
           <select 
             id="model-select"
             value={selectedModel} 
@@ -349,9 +345,6 @@ function App() {
               </option>
             ))}
           </select>
-          {isConnected && (
-            <span className="model-hint">Disconnect to change model</span>
-          )}
         </div>
 
         <div className="status-card">
@@ -359,7 +352,6 @@ function App() {
             <div className="pulse"></div>
           </div>
           <div className="status-text">
-            <span className="status-label">Status:</span>
             <span className={`status-value ${isConnected ? 'active' : ''}`}>
               {status}
             </span>
@@ -367,14 +359,14 @@ function App() {
           {isRecording && (
             <div className="recording-indicator">
               <span className="recording-dot"></span>
-              Recording...
+              Recording
             </div>
           )}
         </div>
 
         {error && (
           <div className="error-card">
-            <strong>⚠️ Error:</strong> {error}
+            {error}
           </div>
         )}
 
@@ -421,33 +413,23 @@ function App() {
         </div>
 
         <div className="transcript-container">
-          <h3>Conversation Transcript</h3>
+          <h3>Conversation</h3>
           {transcript.length === 0 ? (
             <p className="transcript-empty">
-              No conversation yet. Click "Start Conversation" to begin.
+              No messages yet
             </p>
           ) : (
             <div className="transcript">
               {transcript.map((msg, idx) => (
                 <div key={idx} className={`message ${msg.role}`}>
                   <span className="message-role">
-                    {msg.role === 'assistant' ? '🤖 AI' : '👤 You'}:
+                    {msg.role === 'assistant' ? '🤖' : '👤'}
                   </span>
                   <span className="message-text">{msg.text}</span>
                 </div>
               ))}
             </div>
           )}
-        </div>
-
-        <div className="info-card">
-          <h4>💡 How to use:</h4>
-          <ol>
-            <li>Click "Start Conversation" and allow microphone access</li>
-            <li>Speak naturally - the AI will listen and respond</li>
-            <li>The AI's voice responses will play automatically</li>
-            <li>Click "End Conversation" when done</li>
-          </ol>
         </div>
       </div>
     </div>
