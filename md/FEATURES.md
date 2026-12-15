@@ -148,3 +148,61 @@
 ---
 
 *Last Updated: December 15, 2026*
+
+
+## 8. 💰 Real-Time Token Usage Counter ⭐ NEW
+
+**Status:** ✅ Implemented
+
+**Description:**
+Displays real-time tracking of API token usage and estimated costs during conversations. Helps users monitor and control their API spending.
+
+**Features:**
+- 🎤 **Audio Input Tracking:** Tracks seconds of audio sent to API
+- 🔊 **Audio Output Tracking:** Tracks seconds of audio received from API
+- 📝 **Text Token Tracking:** Estimates input text tokens (~4 chars/token)
+- 💬 **Response Tracking:** Estimates output text tokens from transcripts
+- 💵 **Cost Estimation:** Real-time cost calculation based on typical pricing
+- 🔄 **Live Updates:** Updates every ~5 seconds during conversation
+- 📊 **Session Totals:** Shows cumulative usage for current session
+
+**UI Display:**
+```
+💰 Token Usage
+🎤 Audio Input:    12.3s
+🔊 Audio Output:   8.5s
+📝 Text Input:     45 tokens
+💬 Text Output:    67 tokens
+💵 Estimated Cost: $0.0023
+
+Note: Estimates based on typical API pricing. Actual costs may vary.
+```
+
+**Pricing Assumptions:**
+- Audio input: $0.005 per minute
+- Audio output: $0.018 per minute
+- Text: ~$0.000001 per token
+- Based on typical Gemini Live API pricing (actual may vary)
+
+**Technical Details:**
+- Audio chunks tracked: 4096 samples @ 16kHz = 0.256s per chunk
+- Text tokens: Rough estimate using character count / 4
+- Updates token counter every 50 audio chunks
+- Final calculation on session end
+- Resets on disconnect
+
+**Files Modified:**
+- `frontend/src/App.jsx` - Token tracking logic
+- `frontend/src/App.css` - Token counter styling
+
+**Benefits:**
+- ✅ Cost transparency - know what you're spending
+- ✅ Budget control - stop if costs get too high
+- ✅ Usage patterns - see what uses more tokens
+- ✅ Optimization - helps identify expensive operations
+
+**Future Enhancements:**
+- Pull actual pricing from API
+- Export usage reports
+- Set cost alerts/limits
+- Historical usage graphs

@@ -12,6 +12,17 @@ function App() {
   const [isLoadingModels, setIsLoadingModels] = useState(true)
   const [textInput, setTextInput] = useState('')
   
+  // Token tracking
+  const [tokenUsage, setTokenUsage] = useState({
+    audioInputSeconds: 0,
+    audioOutputSeconds: 0,
+    textInputTokens: 0,
+    textOutputTokens: 0,
+    totalCost: 0
+  })
+  const audioChunksSentRef = useRef(0)
+  const sessionStartTimeRef = useRef(null)
+  
   const transcriptEndRef = useRef(null)
   
   const wsRef = useRef(null)
@@ -20,6 +31,29 @@ function App() {
   const processorRef = useRef(null)
   const audioQueueRef = useRef([])
   const isPlayingRef = useRef(false)
+  
+  // Calculate token usage and cost
+  const updateTokenUsage = () => {
+    // Each chunk is 4096 samples at 16kHz = 0.256 seconds
+    const secondsPerChunk = 4096 / 16000
+    const audioInputSeconds = audioChunksSentRef.current * secondsPerChunk
+    
+    // Approximate costs (based on typical Gemini Live API pricing)
+    // Note: Actual pricing may vary, check https://ai.google.dev/pricing
+    const costPerMinuteInput = 0.005  // $0.005 per minute of audio input
+    const costPerMinuteOutput = 0.018 // $0.018 per minute of audio output
+    const costPerTextToken = 0.000001 // Rough estimate for text
+    
+    const inputCost = (audioInputSeconds / 60) * costPerMinuteInput
+    const outputCost = (tokenUsage.audioOutputSeconds / 60) * costPerMinuteOutput
+    const textCost = (tokenUsage.textInputTokens + tokenUsage.textOutputTokens) * costPerTextToken
+    
+    setTokenUsage(prev => ({
+      ...prev,
+      audioInputSeconds: audioInputSeconds,
+      totalCost: inputCost + outputCost + textCost
+    }))
+  }
 
   // Initialize audio context for playback
   const initAudioPlayback = () => {
@@ -99,6 +133,13 @@ function App() {
       const audioBuffer = audioContext.createBuffer(1, float32Array.length, 24000)
       audioBuffer.getChannelData(0).set(float32Array)
       
+      // Track output audio duration
+      const durationSeconds = audioBuffer.duration
+      setTokenUsage(prev => ({
+        ...prev,
+        audioOutputSeconds: prev.audioOutputSeconds + durationSeconds
+      }))
+      
       // Queue for playback
       audioQueueRef.current.push(audioBuffer)
       
@@ -172,6 +213,14 @@ function App() {
         } else if (data.type === 'text') {
           // Display AI transcript - combine with previous AI message if exists
           console.log('AI said:', data.text)
+          
+          // Track text output tokens (rough estimate: ~4 chars per token)
+          const estimatedTokens = Math.ceil(data.text.length / 4)
+          setTokenUsage(prev => ({
+            ...prev,
+            textOutputTokens: prev.textOutputTokens + estimatedTokens
+          }))
+          
           setTranscript(prev => {
             // Check if last message is from assistant
             if (prev.length > 0 && prev[prev.length - 1].role === 'assistant') {
@@ -187,6 +236,13 @@ function App() {
         } else if (data.type === 'user_transcript') {
           // Display user's voice input
           console.log('User said:', data.text)
+          
+          // Track text input tokens (from voice transcription)
+          const estimatedTokens = Math.ceil(data.text.length / 4)
+          setTokenUsage(prev => ({
+            ...prev,
+            textInputTokens: prev.textInputTokens + estimatedTokens
+          }))
           setTranscript(prev => {
             // Check if last message is from user
             if (prev.length > 0 && prev[prev.length - 1].role === 'user') {
@@ -231,6 +287,9 @@ function App() {
   // Capture and send audio to server
   const startAudioCapture = (stream) => {
     console.log('Starting audio capture...')
+    audioChunksSentRef.current = 0
+    sessionStartTimeRef.current = Date.now()
+    
     const audioContext = new (window.AudioContext || window.webkitAudioContext)({
       sampleRate: 16000
     })
@@ -249,6 +308,12 @@ function App() {
           console.log('Audio level:', audioLevel.toFixed(4))
         }
         chunkCount++
+        audioChunksSentRef.current++
+        
+        // Update token usage every 50 chunks (~5 seconds at 16kHz with 4096 buffer)
+        if (audioChunksSentRef.current % 50 === 0) {
+          updateTokenUsage()
+        }
         
         // Convert float32 to int16 PCM
         const int16Array = new Int16Array(inputData.length)
@@ -315,6 +380,9 @@ function App() {
     
     audioQueueRef.current = []
     isPlayingRef.current = false
+    
+    // Final token update before reset
+    updateTokenUsage()
   }
 
   // Cleanup on unmount
@@ -336,6 +404,13 @@ function App() {
     }
 
     console.log('Sending text message:', textInput)
+    
+    // Track text input tokens (rough estimate: ~4 chars per token)
+    const estimatedTokens = Math.ceil(textInput.length / 4)
+    setTokenUsage(prev => ({
+      ...prev,
+      textInputTokens: prev.textInputTokens + estimatedTokens
+    }))
     
     // Add to transcript
     setTranscript(prev => [...prev, { role: 'user', text: textInput }])
@@ -400,6 +475,37 @@ function App() {
         {error && (
           <div className="error-card">
             {error}
+          </div>
+        )}
+
+        {isConnected && (
+          <div className="token-counter">
+            <h4>💰 Token Usage</h4>
+            <div className="token-stats">
+              <div className="token-stat">
+                <span className="token-label">🎤 Audio Input:</span>
+                <span className="token-value">{tokenUsage.audioInputSeconds.toFixed(1)}s</span>
+              </div>
+              <div className="token-stat">
+                <span className="token-label">🔊 Audio Output:</span>
+                <span className="token-value">{tokenUsage.audioOutputSeconds.toFixed(1)}s</span>
+              </div>
+              <div className="token-stat">
+                <span className="token-label">📝 Text Input:</span>
+                <span className="token-value">{tokenUsage.textInputTokens} tokens</span>
+              </div>
+              <div className="token-stat">
+                <span className="token-label">💬 Text Output:</span>
+                <span className="token-value">{tokenUsage.textOutputTokens} tokens</span>
+              </div>
+              <div className="token-stat total">
+                <span className="token-label">💵 Estimated Cost:</span>
+                <span className="token-value">${tokenUsage.totalCost.toFixed(4)}</span>
+              </div>
+            </div>
+            <p className="token-note">
+              Note: Estimates based on typical API pricing. Actual costs may vary.
+            </p>
           </div>
         )}
 
