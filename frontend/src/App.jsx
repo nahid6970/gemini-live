@@ -168,9 +168,35 @@ function App() {
           console.log('Playing audio response')
           playAudio(data.data)
         } else if (data.type === 'text') {
-          // Display transcript
+          // Display AI transcript - combine with previous AI message if exists
           console.log('AI said:', data.text)
-          setTranscript(prev => [...prev, { role: 'assistant', text: data.text }])
+          setTranscript(prev => {
+            // Check if last message is from assistant
+            if (prev.length > 0 && prev[prev.length - 1].role === 'assistant') {
+              // Append to existing message
+              const updated = [...prev]
+              updated[updated.length - 1].text += ' ' + data.text
+              return updated
+            } else {
+              // Add new message
+              return [...prev, { role: 'assistant', text: data.text }]
+            }
+          })
+        } else if (data.type === 'user_transcript') {
+          // Display user's voice input
+          console.log('User said:', data.text)
+          setTranscript(prev => {
+            // Check if last message is from user
+            if (prev.length > 0 && prev[prev.length - 1].role === 'user') {
+              // Append to existing user message
+              const updated = [...prev]
+              updated[updated.length - 1].text += ' ' + data.text
+              return updated
+            } else {
+              // Add new user message
+              return [...prev, { role: 'user', text: data.text }]
+            }
+          })
         } else if (data.type === 'turn_complete') {
           console.log('AI finished speaking')
         } else if (data.type === 'error') {
