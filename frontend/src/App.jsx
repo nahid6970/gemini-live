@@ -287,9 +287,18 @@ function App() {
 
   // Capture and send audio to server
   const startAudioCapture = async () => {
+    // Auto-connect if not connected
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-      setError('Not connected to server')
-      return
+      console.log('Not connected, connecting first...')
+      await startConversation()
+      
+      // Wait for connection to establish
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      
+      if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+        setError('Failed to connect to server')
+        return
+      }
     }
     
     try {
@@ -540,7 +549,7 @@ function App() {
             <button 
               className={`action-btn mic-btn ${isRecording ? 'recording' : ''}`}
               title={isRecording ? "Stop recording" : "Start recording"}
-              onClick={isRecording ? stopAudioCapture : (isConnected ? startAudioCapture : startConversation)}
+              onClick={isRecording ? stopAudioCapture : startAudioCapture}
             >
               {isRecording ? (
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
