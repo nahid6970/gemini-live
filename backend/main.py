@@ -129,6 +129,8 @@ async def websocket_endpoint(websocket: WebSocket):
                                     }
                                 }
                             }
+                        elif data.get("type") == "audio_end":
+                            gemini_message = {"realtimeInput": {"audioStreamEnd": True}}
                         elif data.get("type") == "text":
                             logger.info(f"Received text from client: {data.get('text', '')}")
                             # Text input from client

@@ -24,6 +24,7 @@ function App() {
   const sessionStartTimeRef = useRef(null)
   
   const [showSettings, setShowSettings] = useState(false)
+  const [voiceInputMode, setVoiceInputMode] = useState(() => localStorage.getItem('voiceInputMode') || 'browser-text')
   const [autoSendDelayMs, setAutoSendDelayMs] = useState(() => {
     const savedDelay = Number(localStorage.getItem('voiceAutoSendDelayMs'))
     return [0, 500, 1000, 1500, 2000, 3000].includes(savedDelay) ? savedDelay : 1500
@@ -34,6 +35,8 @@ function App() {
   
   const wsRef = useRef(null)
   const speechRecognitionRef = useRef(null)
+  const mediaStreamRef = useRef(null)
+  const processorRef = useRef(null)
   const recognizedSpeechRef = useRef('')
   const interimSpeechRef = useRef('')
   const speechPauseTimerRef = useRef(null)
@@ -45,8 +48,8 @@ function App() {
   
   // Calculate token usage and cost
   const updateTokenUsage = () => {
-    // Each chunk is 4096 samples at 16kHz = 0.256 seconds
-    const secondsPerChunk = 4096 / 16000
+    // Each native audio chunk is 512 samples at 16kHz = 0.032 seconds
+    const secondsPerChunk = 512 / 16000
     const audioInputSeconds = audioChunksSentRef.current * secondsPerChunk
     
     // Approximate costs (based on typical Gemini Live API pricing)
@@ -330,7 +333,7 @@ function App() {
         setIsConnected(false)
         setIsRecording(false)
         setStatus('Disconnected')
-        cancelSpeechRecognition()
+        cancelVoiceInput()
       }
       
     } catch (err) {
@@ -342,6 +345,73 @@ function App() {
 
   // Use browser speech recognition, then send the recognized phrase as text.
   const startAudioCapture = () => {
+    if (voiceInputMode === 'gemini-audio') {
+      void startNativeAudioCapture()
+      return
+    }
+    startBrowserSpeechCapture()
+  }
+
+  // Stream raw microphone audio to Gemini for native multilingual recognition.
+  const startNativeAudioCapture = async () => {
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+      setStatus('Connecting before recording...')
+      await startConversation()
+      await new Promise(resolve => setTimeout(resolve, 800))
+      if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+        setError('AI connection is not ready yet. Please try again.')
+        return
+      }
+    }
+
+    let stream
+    let audioContext
+    try {
+      setError(null)
+      setStatus('Requesting microphone...')
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { sampleRate: 16000, channelCount: 1, echoCancellation: true, noiseSuppression: true }
+      })
+      mediaStreamRef.current = stream
+      audioContext = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 })
+      await audioContext.resume()
+      const source = audioContext.createMediaStreamSource(stream)
+      const processor = audioContext.createScriptProcessor(512, 1, 1)
+
+      processor.onaudioprocess = event => {
+        const ws = wsRef.current
+        if (!ws || ws.readyState !== WebSocket.OPEN) return
+        const samples = event.inputBuffer.getChannelData(0)
+        const pcm = new Int16Array(samples.length)
+        for (let i = 0; i < samples.length; i++) {
+          const sample = Math.max(-1, Math.min(1, samples[i]))
+          pcm[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff
+        }
+        const bytes = new Uint8Array(pcm.buffer)
+        let binary = ''
+        for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i])
+        ws.send(JSON.stringify({ type: 'audio', data: btoa(binary) }))
+        audioChunksSentRef.current++
+        if (audioChunksSentRef.current % 100 === 0) updateTokenUsage()
+      }
+
+      source.connect(processor)
+      processor.connect(audioContext.destination)
+      processorRef.current = { audioContext, source, processor }
+      audioChunksSentRef.current = 0
+      setIsRecording(true)
+      setStatus('Listening with Gemini Live... Click stop to send')
+    } catch (err) {
+      console.error('Error starting Gemini audio input:', err)
+      setError(err.message || 'Could not start microphone audio')
+      setStatus('Microphone failed')
+      if (audioContext) void audioContext.close()
+      if (stream) stream.getTracks().forEach(track => track.stop())
+      mediaStreamRef.current = null
+    }
+  }
+
+  const startBrowserSpeechCapture = () => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!SpeechRecognition) {
       setError('Speech recognition is not supported in this browser. Try Chrome or Edge.')
@@ -448,6 +518,10 @@ function App() {
   }
 
   const stopAudioCapture = () => {
+    if (processorRef.current) {
+      stopNativeAudioCapture()
+      return
+    }
     if (speechRecognitionRef.current) {
       manualSpeechStopRef.current = true
       clearTimeout(speechPauseTimerRef.current)
@@ -456,7 +530,27 @@ function App() {
     }
   }
 
-  const cancelSpeechRecognition = () => {
+  const stopNativeAudioCapture = () => {
+    const ws = wsRef.current
+    if (ws?.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'audio_end' }))
+    }
+    if (processorRef.current) {
+      const { audioContext, source, processor } = processorRef.current
+      processor.disconnect()
+      source.disconnect()
+      void audioContext.close()
+      processorRef.current = null
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach(track => track.stop())
+      mediaStreamRef.current = null
+    }
+    setIsRecording(false)
+    setStatus('Audio sent to Gemini Live')
+  }
+
+  const cancelVoiceInput = () => {
     clearTimeout(speechPauseTimerRef.current)
     manualSpeechStopRef.current = false
     const recognition = speechRecognitionRef.current
@@ -467,6 +561,18 @@ function App() {
     }
     recognizedSpeechRef.current = ''
     interimSpeechRef.current = ''
+    if (processorRef.current) {
+      const { audioContext, source, processor } = processorRef.current
+      processor.disconnect()
+      source.disconnect()
+      void audioContext.close()
+      processorRef.current = null
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach(track => track.stop())
+      mediaStreamRef.current = null
+    }
+    setIsRecording(false)
   }
 
   const handleAutoSendDelayChange = (event) => {
@@ -481,6 +587,12 @@ function App() {
     localStorage.setItem('speechLanguage', language)
   }
 
+  const handleVoiceInputModeChange = (event) => {
+    const mode = event.target.value
+    setVoiceInputMode(mode)
+    localStorage.setItem('voiceInputMode', mode)
+  }
+
   // End conversation
   const endConversation = () => {
     if (wsRef.current) {
@@ -488,7 +600,7 @@ function App() {
       wsRef.current = null
     }
     
-    cancelSpeechRecognition()
+    cancelVoiceInput()
     
     if (audioContextRef.current) {
       audioContextRef.current.close()
@@ -614,6 +726,17 @@ function App() {
             </div>
 
             <label className="setting-field">
+              <span>Voice input mode</span>
+              <select value={voiceInputMode} onChange={handleVoiceInputModeChange}>
+                <option value="browser-text">Browser dictation (send as text)</option>
+                <option value="gemini-audio">Gemini Live audio (multilingual)</option>
+              </select>
+              <small>{voiceInputMode === 'gemini-audio'
+                ? 'Gemini receives audio directly and can switch languages naturally.'
+                : 'Fast text submission; choose one recognition language below.'}</small>
+            </label>
+
+            <label className="setting-field">
               <span>AI model</span>
               <select value={selectedModel} disabled={isLoadingModels} onChange={e => handleModelChange(e.target.value)}>
                 {availableModels.map(model => <option key={model} value={model}>{model}</option>)}
@@ -621,29 +744,33 @@ function App() {
               <small>Changing the model reconnects the conversation.</small>
             </label>
 
-            <label className="setting-field">
-              <span>Speech recognition language</span>
-              <select value={speechLanguage} onChange={handleSpeechLanguageChange}>
-                <option value="">Browser default ({navigator.language || 'en-US'})</option>
-                <option value="en-US">English (US)</option>
-                <option value="en-GB">English (UK)</option>
-                <option value="bn-BD">বাংলা (বাংলাদেশ)</option>
-                <option value="hi-IN">हिन्दी (भारत)</option>
-              </select>
-            </label>
+            {voiceInputMode === 'browser-text' && (
+              <>
+                <label className="setting-field">
+                  <span>Speech recognition language</span>
+                  <select value={speechLanguage} onChange={handleSpeechLanguageChange}>
+                    <option value="">Browser default ({navigator.language || 'en-US'})</option>
+                    <option value="en-US">English (US)</option>
+                    <option value="en-GB">English (UK)</option>
+                    <option value="bn-BD">বাংলা (বাংলাদেশ)</option>
+                    <option value="hi-IN">हिन्दी (भारत)</option>
+                  </select>
+                </label>
 
-            <label className="setting-field">
-              <span>Auto-send after silence</span>
-              <select value={autoSendDelayMs} onChange={handleAutoSendDelayChange}>
-                <option value={0}>Off — send manually</option>
-                <option value={500}>0.5 seconds</option>
-                <option value={1000}>1 second</option>
-                <option value={1500}>1.5 seconds</option>
-                <option value={2000}>2 seconds</option>
-                <option value={3000}>3 seconds</option>
-              </select>
-              <small>Send dictated text after this much silence.</small>
-            </label>
+                <label className="setting-field">
+                  <span>Auto-send after silence</span>
+                  <select value={autoSendDelayMs} onChange={handleAutoSendDelayChange}>
+                    <option value={0}>Off — send manually</option>
+                    <option value={500}>0.5 seconds</option>
+                    <option value={1000}>1 second</option>
+                    <option value={1500}>1.5 seconds</option>
+                    <option value={2000}>2 seconds</option>
+                    <option value={3000}>3 seconds</option>
+                  </select>
+                  <small>Send dictated text after this much silence.</small>
+                </label>
+              </>
+            )}
           </section>
         )}
       </div>
