@@ -30,6 +30,7 @@ const mergeStreamingText = (currentText, incomingText) => {
 }
 
 const API_BASE_URL = 'http://localhost:8000'
+const TEXT_MODEL_NAME = 'gemini-3.5-flash-lite'
 
 const formatAssistantLists = (text) => {
   // Live transcription sometimes flattens a requested list into one paragraph,
@@ -1529,7 +1530,13 @@ function App() {
         <div className="bottom-bar">
           <div className="status-info">
             <span className={`connection-dot ${isConnected || textOnlyResponses ? 'connected' : ''}`} />
-            <span>{isGeneratingText ? 'Generating…' : textOnlyResponses ? 'Text mode' : isConnected ? 'Connected' : 'Disconnected'}</span>
+            <span>{isGeneratingText
+              ? `Generating · ${TEXT_MODEL_NAME}`
+              : textOnlyResponses
+                ? `Text · ${TEXT_MODEL_NAME}`
+                : isConnected
+                  ? `Connected · ${selectedModel || 'Gemini Live'}`
+                  : 'Disconnected'}</span>
           </div>
 
           {isConnected && (
