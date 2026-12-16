@@ -32,6 +32,36 @@ const mergeStreamingText = (currentText, incomingText) => {
 const API_BASE_URL = 'http://localhost:8000'
 const TEXT_MODEL_NAME = 'gemini-3.5-flash-lite'
 
+function SettingChoices({ label, value, options, onChange, icon }) {
+  return (
+    <div className="setting-choices" role="group" aria-label={label}>
+      {options.map(option => (
+        <button
+          key={option.value}
+          type="button"
+          className={`setting-choice ${String(value) === String(option.value) ? 'selected' : ''}`}
+          onClick={() => onChange(option.value)}
+          aria-pressed={String(value) === String(option.value)}
+          title={option.title || option.label}
+        >
+          <span className="setting-choice-icon" aria-hidden="true">
+            {icon === 'audio' ? (
+              <svg viewBox="0 0 24 24"><path d="M4 10v4m4-8v12m4-16v20m4-15v10m4-7v4" /></svg>
+            ) : icon === 'globe' ? (
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a15 15 0 0 1 0 18m0-18a15 15 0 0 0 0 18" /></svg>
+            ) : icon === 'clock' ? (
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+            ) : (
+              <svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h9" /></svg>
+            )}
+          </span>
+          <span className="setting-choice-label">{option.label}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
 const formatAssistantLists = (text) => {
   // Live transcription sometimes flattens a requested list into one paragraph,
   // especially for Bengali, using " - " between labeled items.
@@ -873,7 +903,7 @@ function App() {
   }
 
   const handleAutoSendDelayChange = (event) => {
-    const delay = Number(event.target.value)
+    const delay = Number(event)
     setAutoSendDelayMs(delay)
     localStorage.setItem('voiceAutoSendDelayMs', String(delay))
     if (delay === 0) {
@@ -884,13 +914,13 @@ function App() {
   }
 
   const handleSpeechLanguageChange = (event) => {
-    const language = event.target.value
+    const language = event
     setSpeechLanguage(language)
     localStorage.setItem('speechLanguage', language)
   }
 
   const handleVoiceInputModeChange = (event) => {
-    const mode = event.target.value
+    const mode = event
     const previousMode = voiceInputMode
     setVoiceInputMode(mode)
     localStorage.setItem('voiceInputMode', mode)
@@ -900,7 +930,7 @@ function App() {
   }
 
   const handleTextOnlyResponsesChange = (event) => {
-    const enabled = event.target.value === 'text'
+    const enabled = event === 'text'
     textOnlyResponsesRef.current = enabled
     setTextOnlyResponses(enabled)
     localStorage.setItem('textOnlyResponses', String(enabled))
@@ -1327,9 +1357,8 @@ function App() {
           aria-label="Settings"
           aria-expanded={showSettings}
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="12" cy="12" r="3" />
-            <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.7 2.94-.09-.02a1.7 1.7 0 0 0-1.73.63l-.05.08h-3.4l-.04-.08a1.7 1.7 0 0 0-1.73-.63l-.09.02-1.7-2.94.06-.06A1.7 1.7 0 0 0 9.7 15l-.1-.04v-3.4l.1-.04a1.7 1.7 0 0 0-.35-1.88l-.06-.06 1.7-2.94.09.02a1.7 1.7 0 0 0 1.73-.63l.04-.08h3.4l.05.08a1.7 1.7 0 0 0 1.73.63l.09-.02 1.7 2.94-.06.06A1.7 1.7 0 0 0 19.4 11.5l.1.04v3.4z" transform="translate(-2 -2) scale(1.16)" />
+          <svg width="20" height="20" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path fill="currentColor" d="M600.704 64a32 32 0 0 1 30.464 22.208l35.2 109.376c14.784 7.232 28.928 15.36 42.432 24.512l112.384-24.192a32 32 0 0 1 34.432 15.36L944.32 364.8a32 32 0 0 1-4.032 37.504l-77.12 85.12a357.12 357.12 0 0 1 0 49.024l77.12 85.248a32 32 0 0 1 4.032 37.504l-88.704 153.6a32 32 0 0 1-34.432 15.296L708.8 803.904c-13.44 9.088-27.648 17.28-42.368 24.512l-35.264 109.376A32 32 0 0 1 600.704 960H423.296a32 32 0 0 1-30.464-22.208L357.696 828.48a351.616 351.616 0 0 1-42.56-24.64l-112.32 24.256a32 32 0 0 1-34.432-15.36L79.68 659.2a32 32 0 0 1 4.032-37.504l77.12-85.248a357.12 357.12 0 0 1 0-48.896l-77.12-85.248A32 32 0 0 1 79.68 364.8l88.704-153.6a32 32 0 0 1 34.432-15.296l112.32 24.256c13.568-9.152 27.776-17.408 42.56-24.64l35.2-109.312A32 32 0 0 1 423.232 64H600.64zm-23.424 64H446.72l-36.352 113.088-24.512 11.968a294.113 294.113 0 0 0-34.816 20.096l-22.656 15.36-116.224-25.088-65.28 113.152 79.68 88.192-1.92 27.136a293.12 293.12 0 0 0 0 40.192l1.92 27.136-79.808 88.192 65.344 113.152 116.224-25.024 22.656 15.296a294.113 294.113 0 0 0 34.816 20.096l24.512 11.968L446.72 896h130.688l36.48-113.152 24.448-11.904a288.282 288.282 0 0 0 34.752-20.096l22.592-15.296 116.288 25.024 65.28-113.152-79.744-88.192 1.92-27.136a293.12 293.12 0 0 0 0-40.256l-1.92-27.136 79.808-88.128-65.344-113.152-116.288 24.96-22.592-15.232a287.616 287.616 0 0 0-34.752-20.096l-24.448-11.904L577.344 128zM512 320a192 192 0 1 1 0 384 192 192 0 0 1 0-384zm0 64a128 128 0 1 0 0 256 128 128 0 0 0 0-256z" />
           </svg>
         </button>
 
@@ -1343,12 +1372,18 @@ function App() {
               <button className="settings-close" onClick={() => setShowSettings(false)} aria-label="Close settings">×</button>
             </div>
 
-            <label className="setting-field">
+            <div className="setting-field">
               <span>Voice input mode</span>
-              <select value={voiceInputMode} onChange={handleVoiceInputModeChange}>
-                <option value="browser-text">Browser dictation (send as text)</option>
-                <option value="gemini-audio">Gemini Live audio (multilingual)</option>
-              </select>
+              <SettingChoices
+                label="Voice input mode"
+                value={voiceInputMode}
+                onChange={handleVoiceInputModeChange}
+                icon="audio"
+                options={[
+                  { value: 'browser-text', label: 'Browser', title: 'Browser dictation (send as text)' },
+                  { value: 'gemini-audio', label: 'Gemini Live', title: 'Gemini Live audio (multilingual)' }
+                ]}
+              />
               <small>{textOnlyResponses
                 ? voiceInputMode === 'gemini-audio'
                   ? 'Gemini Live transcribes your speech; a fast text model writes the reply without voice.'
@@ -1356,42 +1391,59 @@ function App() {
                 : voiceInputMode === 'gemini-audio'
                   ? 'Gemini receives audio directly and can switch languages naturally.'
                   : 'Fast text submission; choose one recognition language below.'}</small>
-            </label>
+            </div>
 
-            <label className="setting-field">
+            <div className="setting-field">
               <span>AI response</span>
-              <select value={textOnlyResponses ? 'text' : 'voice'} onChange={handleTextOnlyResponsesChange}>
-                <option value="voice">Voice and text</option>
-                <option value="text">Text only (mute AI voice)</option>
-              </select>
+              <SettingChoices
+                label="AI response"
+                value={textOnlyResponses ? 'text' : 'voice'}
+                onChange={handleTextOnlyResponsesChange}
+                options={[
+                  { value: 'voice', label: 'Voice + text' },
+                  { value: 'text', label: 'Text only' }
+                ]}
+              />
               <small>Uses a fast text model and skips AI voice generation.</small>
-            </label>
+            </div>
 
             {voiceInputMode === 'browser-text' && (
               <>
-                <label className="setting-field">
+                <div className="setting-field">
                   <span>Speech recognition language</span>
-                  <select value={speechLanguage} onChange={handleSpeechLanguageChange}>
-                    <option value="">Browser default ({navigator.language || 'en-US'})</option>
-                    <option value="en-US">English (US)</option>
-                    <option value="en-GB">English (UK)</option>
-                    <option value="bn-BD">বাংলা (বাংলাদেশ)</option>
-                    <option value="hi-IN">हिन्दी (भारत)</option>
-                  </select>
-                </label>
+                  <SettingChoices
+                    label="Speech recognition language"
+                    value={speechLanguage}
+                    onChange={handleSpeechLanguageChange}
+                    icon="globe"
+                    options={[
+                      { value: '', label: 'Default', title: `Browser default (${navigator.language || 'en-US'})` },
+                      { value: 'en-US', label: 'English US' },
+                      { value: 'en-GB', label: 'English UK' },
+                      { value: 'bn-BD', label: 'বাংলা' },
+                      { value: 'hi-IN', label: 'हिन्दी' }
+                    ]}
+                  />
+                </div>
 
-                <label className="setting-field">
+                <div className="setting-field">
                   <span>Auto-send after silence</span>
-                  <select value={autoSendDelayMs} onChange={handleAutoSendDelayChange}>
-                    <option value={0}>Off — send manually</option>
-                    <option value={500}>0.5 seconds</option>
-                    <option value={1000}>1 second</option>
-                    <option value={1500}>1.5 seconds</option>
-                    <option value={2000}>2 seconds</option>
-                    <option value={3000}>3 seconds</option>
-                  </select>
+                  <SettingChoices
+                    label="Auto-send after silence"
+                    value={autoSendDelayMs}
+                    onChange={handleAutoSendDelayChange}
+                    icon="clock"
+                    options={[
+                      { value: 0, label: 'Off', title: 'Off — send manually' },
+                      { value: 500, label: '0.5s' },
+                      { value: 1000, label: '1s' },
+                      { value: 1500, label: '1.5s' },
+                      { value: 2000, label: '2s' },
+                      { value: 3000, label: '3s' }
+                    ]}
+                  />
                   <small>Send dictated text after this much silence.</small>
-                </label>
+                </div>
               </>
             )}
           </section>
