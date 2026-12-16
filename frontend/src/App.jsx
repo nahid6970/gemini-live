@@ -1328,6 +1328,17 @@ function App() {
       {isConnected && sessionStartTimeRef.current && (
         <div className="session-info">
           Worked for {Math.floor((Date.now() - sessionStartTimeRef.current) / 1000)}s
+          <div className="token-info">
+            <span className="usage-item input-usage" title={`Audio input: ${tokenUsage.audioInputSeconds.toFixed(1)} seconds`}>
+              <span>In</span><strong>{Math.floor(tokenUsage.audioInputSeconds)}s</strong>
+            </span>
+            <span className="usage-item output-usage" title={`Audio output: ${tokenUsage.audioOutputSeconds.toFixed(1)} seconds`}>
+              <span>Out</span><strong>{Math.floor(tokenUsage.audioOutputSeconds)}s</strong>
+            </span>
+            <span className="usage-item cost-usage" title="Estimated cost">
+              <span>Est.</span><strong>${tokenUsage.totalCost.toFixed(4)}</strong>
+            </span>
+          </div>
         </div>
       )}
 
@@ -1668,22 +1679,6 @@ function App() {
           </div>
         </div>
 
-        {/* Bottom Bar */}
-        <div className="bottom-bar">
-          {isConnected && (
-            <div className="token-info">
-              <span className="usage-item input-usage" title={`Audio input: ${tokenUsage.audioInputSeconds.toFixed(1)} seconds`}>
-                <span>In</span><strong>{Math.floor(tokenUsage.audioInputSeconds)}s</strong>
-              </span>
-              <span className="usage-item output-usage" title={`Audio output: ${tokenUsage.audioOutputSeconds.toFixed(1)} seconds`}>
-                <span>Out</span><strong>{Math.floor(tokenUsage.audioOutputSeconds)}s</strong>
-              </span>
-              <span className="usage-item cost-usage" title="Estimated cost">
-                <span>Est.</span><strong>${tokenUsage.totalCost.toFixed(4)}</strong>
-              </span>
-            </div>
-          )}
-        </div>
       </div>
 
       {/* Error Toast */}

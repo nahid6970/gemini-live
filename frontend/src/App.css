@@ -26,9 +26,14 @@ body {
   position: fixed;
   top: 20px;
   left: 80px;
+  right: 80px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
   font-size: 13px;
   color: #888;
   z-index: 10;
+  white-space: nowrap;
 }
 
 /* Chat Container */
@@ -1073,6 +1078,10 @@ body {
   margin-left: auto;
 }
 
+.session-info .token-info {
+  margin-left: 0;
+}
+
 .usage-item {
   display: flex;
   align-items: center;
@@ -1177,8 +1186,10 @@ body {
 
   .session-info {
     left: 16px;
+    right: 60px;
     top: 12px;
     font-size: 12px;
+    gap: 10px;
   }
 
   .user-bubble {
