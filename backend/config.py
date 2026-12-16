@@ -24,7 +24,13 @@ class Settings(BaseSettings):
     MODEL_NAME: str = "gemini-4-live"
 
     # Fast text model used when the UI's text-only response mode is enabled.
-    TEXT_MODEL_NAME: str = "gemini-3.5-flash-lite"
+    TEXT_MODEL_NAME: str = "gemini-3.8-flash"
+    AVAILABLE_TEXT_MODELS: list = [
+        "gemini-3.8-flash",
+        "gemini-3.5-flash",
+        "gemini-3.1-flash-lite",
+        "gemini-3.5-flash-lite",
+    ]
     
     # Available models for live audio ONLY (no text-only models)
     AVAILABLE_MODELS: list = [

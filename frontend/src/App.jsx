@@ -30,7 +30,13 @@ const mergeStreamingText = (currentText, incomingText) => {
 }
 
 const API_BASE_URL = 'http://localhost:8000'
-const TEXT_MODEL_NAME = 'gemini-3.5-flash-lite'
+const TEXT_MODEL_NAME = 'gemini-3.8-flash'
+const TEXT_MODEL_OPTIONS = [
+  { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+  { value: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash' },
+  { value: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite' },
+  { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite' }
+]
 
 function SettingChoices({ label, value, options, onChange, icon }) {
   return (
@@ -187,6 +193,10 @@ function App() {
   })
   const [speechLanguage, setSpeechLanguage] = useState(() => localStorage.getItem('speechLanguage') || '')
   const [textOnlyResponses, setTextOnlyResponses] = useState(() => localStorage.getItem('textOnlyResponses') === 'true')
+  const [textModelName, setTextModelName] = useState(() => {
+    const savedModel = localStorage.getItem('textModelName')
+    return TEXT_MODEL_OPTIONS.some(model => model.value === savedModel) ? savedModel : TEXT_MODEL_NAME
+  })
   const [isGeneratingText, setIsGeneratingText] = useState(false)
   
   const messagesRef = useRef(null)
@@ -965,6 +975,11 @@ function App() {
     }
   }
 
+  const handleTextModelChange = (model) => {
+    setTextModelName(model)
+    localStorage.setItem('textModelName', model)
+  }
+
   const handleKeepMicAfterSendChange = () => {
     const keepMicOn = !keepMicOnAfterSendRef.current
     keepMicOnAfterSendRef.current = keepMicOn
@@ -1149,7 +1164,7 @@ function App() {
       const response = await fetch(`${API_BASE_URL}/text-response`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: conversationMessages })
+        body: JSON.stringify({ messages: conversationMessages, model: textModelName })
       })
       if (!response.ok) {
         const detail = await response.text()
@@ -1420,6 +1435,19 @@ function App() {
               <small>Uses a fast text model and skips AI voice generation.</small>
             </div>
 
+            {textOnlyResponses && (
+              <div className="setting-field">
+                <span>Text response model</span>
+                <SettingChoices
+                  label="Text response model"
+                  value={textModelName}
+                  onChange={handleTextModelChange}
+                  options={TEXT_MODEL_OPTIONS}
+                />
+                <small>Choose the model used for text replies and transcribed speech.</small>
+              </div>
+            )}
+
             {voiceInputMode === 'browser-text' && (
               <>
                 <div className="setting-field">
@@ -1581,7 +1609,7 @@ function App() {
               {isGeneratingText && (
                 <div className="model-generation-status" role="status" aria-live="polite">
                   <span className="generation-spinner" aria-hidden="true" />
-                  <span>Generating · {TEXT_MODEL_NAME}</span>
+                  <span>Generating · {textModelName}</span>
                 </div>
               )}
             </div>
@@ -1601,7 +1629,7 @@ function App() {
         <div className="bottom-bar">
           <div className="status-info">
             <span>{textOnlyResponses
-              ? `Text · ${TEXT_MODEL_NAME}`
+              ? `Text · ${textModelName}`
               : isConnected
                 ? `Connected · ${selectedModel || 'Gemini Live'}`
                 : 'Disconnected'}</span>

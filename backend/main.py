@@ -99,11 +99,17 @@ class ConversationUpdate(BaseModel):
 
 class TextResponseRequest(BaseModel):
     messages: list[SavedMessage]
+    model: Optional[str] = None
 
 
 @app.post("/text-response")
 async def generate_text_response(payload: TextResponseRequest):
     """Stream a fast text-only answer without opening a Gemini Live audio session."""
+    model_name = payload.model or settings.TEXT_MODEL_NAME
+    if model_name not in settings.AVAILABLE_TEXT_MODELS:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail="Text model is not supported")
+
     conversation = payload.messages[-24:]
     if not conversation or conversation[-1].role != "user":
         from fastapi import HTTPException
@@ -114,7 +120,7 @@ async def generate_text_response(payload: TextResponseRequest):
         for message in conversation
     )
     request_body = {
-        "model": settings.TEXT_MODEL_NAME,
+        "model": model_name,
         "input": f"Continue this conversation and respond to its final user message.\n\n{context}",
         "system_instruction": f"{load_system_instruction()}\n\nRespond with text only. Do not generate or request audio.",
         "stream": True,
