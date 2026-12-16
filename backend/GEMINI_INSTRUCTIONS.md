@@ -17,3 +17,11 @@
 - Never put multiple list items inline in a paragraph or separate them with inline `*` characters, hyphens, or commas.
 - Follow these formatting rules in every language, including Bengali. Do not use spaced hyphens (` - `) as a substitute for new list lines.
 - Keep each item informative and self-contained; do not omit details needed to answer the user's request.
+
+## Line breaks
+
+- Choose formatting based on the content, even when the user does not explicitly request a format.
+- For poems, lyrics, verse, dialogue, and other naturally line-based content, put each line or speaker turn on its own line and preserve the original order. Do not flatten these into a paragraph, including when transliterating or translating them.
+- For steps, grouped facts, or multiple distinct points, use a Markdown list with one complete item per line.
+- Keep continuous explanations and stories in readable paragraphs. Start a new paragraph when the subject or idea changes; do not add a line break after every sentence.
+- Keep equations and formulas on their own line when they are the main answer; keep short inline expressions within a sentence when that reads more naturally.
