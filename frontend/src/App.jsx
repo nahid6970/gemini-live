@@ -972,42 +972,20 @@ function App() {
         {/* Bottom Bar */}
         <div className="bottom-bar">
           <div className="status-info">
-            <svg 
-              width="16" 
-              height="16" 
-              viewBox="0 0 24 24" 
-              fill={isConnected ? "#22c55e" : "#6b7280"}
-              title={isConnected ? "Connected" : "Disconnected"}
-            >
-              <circle cx="12" cy="12" r="2"/>
-              <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" 
-                stroke={isConnected ? "#22c55e" : "#6b7280"} 
-                strokeWidth="2" 
-                strokeLinecap="round"
-              />
-            </svg>
+            <span className={`connection-dot ${isConnected ? 'connected' : ''}`} />
+            <span>{isConnected ? 'Connected' : 'Disconnected'}</span>
           </div>
 
           {isConnected && (
             <div className="token-info">
-              <div className="token-group">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style={{color: '#22c55e'}}>
-                  <circle cx="12" cy="12" r="10"/>
-                </svg>
-                <span className="token-badge green" title={`Audio input: ${tokenUsage.audioInputSeconds.toFixed(1)}s`}>
-                  {Math.floor(tokenUsage.audioInputSeconds)}s
-                </span>
-              </div>
-              <div className="token-group">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style={{color: '#3b82f6'}}>
-                  <circle cx="12" cy="12" r="10"/>
-                </svg>
-                <span className="token-badge blue" title={`Audio output: ${tokenUsage.audioOutputSeconds.toFixed(1)}s`}>
-                  {Math.floor(tokenUsage.audioOutputSeconds)}s
-                </span>
-              </div>
-              <span className="token-badge cost" title="Estimated cost">
-                ${tokenUsage.totalCost.toFixed(4)}
+              <span className="usage-item input-usage" title={`Audio input: ${tokenUsage.audioInputSeconds.toFixed(1)} seconds`}>
+                <span>In</span><strong>{Math.floor(tokenUsage.audioInputSeconds)}s</strong>
+              </span>
+              <span className="usage-item output-usage" title={`Audio output: ${tokenUsage.audioOutputSeconds.toFixed(1)} seconds`}>
+                <span>Out</span><strong>{Math.floor(tokenUsage.audioOutputSeconds)}s</strong>
+              </span>
+              <span className="usage-item cost-usage" title="Estimated cost">
+                <span>Est.</span><strong>${tokenUsage.totalCost.toFixed(4)}</strong>
               </span>
             </div>
           )}
