@@ -1606,7 +1606,9 @@ function App() {
                     aria-label={`Select text response model, currently ${textModelName}`}
                     title="Select text response model"
                   >
-                    <span className="model-picker-mark">✣</span>
+                    <span className="model-picker-mark">
+                      {isGeneratingText ? <span className="generation-spinner" aria-hidden="true" /> : '✣'}
+                    </span>
                     <span className="model-picker-name">{textModelName}</span>
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m6 9 6 6 6-6" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
                   </button>
@@ -1633,12 +1635,6 @@ function App() {
                   )}
                 </div>
               )}
-              {isGeneratingText && (
-                <div className="model-generation-status" role="status" aria-live="polite">
-                  <span className="generation-spinner" aria-hidden="true" />
-                  <span>Generating · {textModelName}</span>
-                </div>
-              )}
             </div>
 
             <button
@@ -1654,13 +1650,11 @@ function App() {
 
         {/* Bottom Bar */}
         <div className="bottom-bar">
-          <div className="status-info">
-            <span>{textOnlyResponses
-              ? `Text · ${textModelName}`
-              : isConnected
-                ? `Connected · ${selectedModel || 'Gemini Live'}`
-                : 'Disconnected'}</span>
-          </div>
+          {!textOnlyResponses && (
+            <div className="status-info">
+              <span>{isConnected ? `Connected · ${selectedModel || 'Gemini Live'}` : 'Disconnected'}</span>
+            </div>
+          )}
 
           {isConnected && (
             <div className="token-info">

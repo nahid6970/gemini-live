@@ -878,22 +878,11 @@ body {
   min-width: 0;
 }
 
-.model-generation-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  margin-left: 2px;
-  color: #aaa;
-  font-size: 11px;
-  white-space: nowrap;
-  animation: generationStatusIn 0.16s ease-out;
-}
-
 .generation-spinner {
+  display: inline-block;
   width: 13px;
   height: 13px;
-  flex: 0 0 13px;
+  vertical-align: middle;
   border: 2px solid #3c3c3c;
   border-top-color: #22c55e;
   border-radius: 50%;
@@ -902,11 +891,6 @@ body {
 
 @keyframes generationSpin {
   to { transform: rotate(360deg); }
-}
-
-@keyframes generationStatusIn {
-  from { opacity: 0; transform: translateY(2px); }
-  to { opacity: 1; transform: translateY(0); }
 }
 
 .model-picker-button {
