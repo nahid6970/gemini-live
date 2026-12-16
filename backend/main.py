@@ -164,6 +164,7 @@ async def websocket_endpoint(websocket: WebSocket):
                         # Parse and forward to client
                         if "serverContent" in response_data:
                             server_content = response_data["serverContent"]
+                            output_transcription = server_content.get("outputTranscription", {}).get("text", "")
                             logger.info(f"Server content keys: {list(server_content.keys())}")
                             
                             # Check for audio data
@@ -182,7 +183,7 @@ async def websocket_endpoint(websocket: WebSocket):
                                             })
                                     
                                     # Text response (direct text)
-                                    if "text" in part:
+                                    if "text" in part and not output_transcription:
                                         logger.info(f"AI text: {part['text']}")
                                         await websocket.send_json({
                                             "type": "text",
@@ -190,14 +191,12 @@ async def websocket_endpoint(websocket: WebSocket):
                                         })
                             
                             # Output transcription (AI speaking)
-                            if "outputTranscription" in server_content:
-                                text = server_content["outputTranscription"].get("text", "")
-                                if text:
-                                    logger.info(f"AI transcript: {text}")
-                                    await websocket.send_json({
-                                        "type": "text",
-                                        "text": text
-                                    })
+                            if output_transcription:
+                                logger.info(f"AI transcript: {output_transcription}")
+                                await websocket.send_json({
+                                    "type": "text",
+                                    "text": output_transcription
+                                })
                             
                             # Input transcription (user speaking)
                             if "inputTranscription" in server_content:

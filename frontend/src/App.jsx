@@ -1,6 +1,29 @@
 import { useState, useRef, useEffect, useLayoutEffect } from 'react'
 import './App.css'
 
+const mergeStreamingText = (currentText, incomingText) => {
+  const current = currentText.trimEnd()
+  const incoming = incomingText.trim()
+  if (!incoming) return currentText
+  if (!current) return incoming
+  if (incoming === current || current.endsWith(` ${incoming}`)) return current
+  if (incoming.startsWith(`${current} `)) return incoming
+
+  const currentWords = current.split(/\s+/)
+  const incomingWords = incoming.split(/\s+/)
+  const maxOverlap = Math.min(currentWords.length, incomingWords.length, 40)
+  for (let overlap = maxOverlap; overlap >= 2; overlap--) {
+    const currentTail = currentWords.slice(-overlap).join(' ')
+    const incomingHead = incomingWords.slice(0, overlap).join(' ')
+    if (currentTail === incomingHead) {
+      const remainder = incomingWords.slice(overlap).join(' ')
+      return remainder ? `${current} ${remainder}` : current
+    }
+  }
+
+  return `${current} ${incoming}`
+}
+
 function App() {
   const [isConnected, setIsConnected] = useState(false)
   const [isRecording, setIsRecording] = useState(false)
@@ -296,7 +319,7 @@ function App() {
             if (prev.length > 0 && prev[prev.length - 1].role === 'assistant') {
               // Append to existing message
               const updated = [...prev]
-              updated[updated.length - 1].text += ' ' + data.text
+              updated[updated.length - 1].text = mergeStreamingText(updated[updated.length - 1].text, data.text)
               return updated
             } else {
               // Add new message
@@ -318,7 +341,7 @@ function App() {
             if (prev.length > 0 && prev[prev.length - 1].role === 'user') {
               // Append to existing user message
               const updated = [...prev]
-              updated[updated.length - 1].text += ' ' + data.text
+              updated[updated.length - 1].text = mergeStreamingText(updated[updated.length - 1].text, data.text)
               return updated
             } else {
               // Add new user message
