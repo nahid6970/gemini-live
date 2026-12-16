@@ -150,9 +150,15 @@ function App() {
     return [0, 500, 1000, 1500, 2000, 3000].includes(savedDelay) ? savedDelay : 1500
   })
   const [speechLanguage, setSpeechLanguage] = useState(() => localStorage.getItem('speechLanguage') || '')
+  const [textOnlyResponses, setTextOnlyResponses] = useState(() => localStorage.getItem('textOnlyResponses') === 'true')
+  const [isGeneratingText, setIsGeneratingText] = useState(false)
   
   const messagesRef = useRef(null)
   const shouldAutoScrollRef = useRef(true)
+  const transcriptRef = useRef(transcript)
+  const pendingSpokenTextRef = useRef('')
+  const transcriptionDispatchTimerRef = useRef(null)
+  const queuedSpokenTextRef = useRef([])
   const activeConversationIdRef = useRef(null)
   const createConversationPromiseRef = useRef(null)
   
@@ -169,6 +175,31 @@ function App() {
   const audioContextRef = useRef(null)
   const audioQueueRef = useRef([])
   const isPlayingRef = useRef(false)
+  const playingAudioSourceRef = useRef(null)
+  const textOnlyResponsesRef = useRef(textOnlyResponses)
+  const isGeneratingTextRef = useRef(false)
+  const voiceInputModeBeforeTextOnlyRef = useRef(null)
+
+  const updateTranscript = (nextOrUpdater) => {
+    const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(transcriptRef.current) : nextOrUpdater
+    transcriptRef.current = next
+    setTranscript(next)
+  }
+
+  const flushPendingSpokenText = () => {
+    if (transcriptionDispatchTimerRef.current) {
+      clearTimeout(transcriptionDispatchTimerRef.current)
+      transcriptionDispatchTimerRef.current = null
+    }
+    const spokenText = pendingSpokenTextRef.current.trim()
+    pendingSpokenTextRef.current = ''
+    if (!spokenText) return
+    if (isGeneratingTextRef.current) {
+      queuedSpokenTextRef.current.push(spokenText)
+      return
+    }
+    void sendTextOnlyContent(spokenText, { userAlreadyAdded: true })
+  }
   
   // Calculate token usage and cost
   const updateTokenUsage = () => {
@@ -208,6 +239,14 @@ function App() {
   }, [])
 
   useEffect(() => {
+    if (textOnlyResponses && voiceInputMode !== 'gemini-audio') {
+      voiceInputModeBeforeTextOnlyRef.current = voiceInputMode
+      setVoiceInputMode('gemini-audio')
+      localStorage.setItem('voiceInputMode', 'gemini-audio')
+    }
+  }, [textOnlyResponses, voiceInputMode])
+
+  useEffect(() => {
     let cancelled = false
     const loadConversationHistory = async () => {
       try {
@@ -231,18 +270,19 @@ function App() {
   // This eliminates the delay on first voice message
   useEffect(() => {
     const autoConnect = async () => {
-      if (historyLoaded && !isHistoricalView && !isConnected && !wsRef.current) {
+      const needsLiveConnection = !textOnlyResponses || voiceInputMode === 'gemini-audio'
+      if (historyLoaded && !isHistoricalView && needsLiveConnection && !isConnected && !wsRef.current) {
         console.log('🔥 Auto-connecting and warming up audio pipeline...')
         await startConversation()
       }
     }
     
     // Connect after page loads
-    if (!historyLoaded || isHistoricalView) return undefined
+    if (!historyLoaded || isHistoricalView || (textOnlyResponses && voiceInputMode !== 'gemini-audio')) return undefined
     const timer = setTimeout(autoConnect, 1000)
     
     return () => clearTimeout(timer)
-  }, [historyLoaded, isHistoricalView])
+  }, [historyLoaded, isHistoricalView, textOnlyResponses, voiceInputMode])
 
   const fetchModels = async () => {
     try {
@@ -408,8 +448,10 @@ function App() {
     source.connect(audioContext.destination)
     
     source.onended = () => {
+      if (playingAudioSourceRef.current === source) playingAudioSourceRef.current = null
       playNextInQueue()
     }
+    playingAudioSourceRef.current = source
     
     source.start(0)
   }
@@ -421,7 +463,8 @@ function App() {
       setStatus('Connecting to server...')
       
       // Connect to WebSocket without microphone first
-      const ws = new WebSocket('ws://localhost:8000/ws/gemini')
+      const transcriptionOnly = textOnlyResponses && voiceInputMode === 'gemini-audio'
+      const ws = new WebSocket(`ws://localhost:8000/ws/gemini?transcription_only=${transcriptionOnly}`)
       wsRef.current = ws
       
       ws.onopen = () => {
@@ -471,8 +514,9 @@ function App() {
         if (data.type === 'audio') {
           // Play audio response
           console.log('Playing audio response')
-          playAudio(data.data)
+          if (!textOnlyResponsesRef.current) playAudio(data.data)
         } else if (data.type === 'text') {
+          if (textOnlyResponsesRef.current) return
           // Display AI transcript - combine with previous AI message if exists
           console.log('AI said:', data.text)
           if (!activeConversationIdRef.current && !isHistoricalView) {
@@ -490,7 +534,7 @@ function App() {
             textOutputTokens: prev.textOutputTokens + estimatedTokens
           }))
           
-          setTranscript(prev => {
+          updateTranscript(prev => {
             // Check if last message is from assistant
             if (prev.length > 0 && prev[prev.length - 1].role === 'assistant') {
               // Append to existing message
@@ -506,11 +550,7 @@ function App() {
           // Display user's voice input
           console.log('User said:', data.text)
           if (!isHistoricalView) {
-            try {
-              await ensureConversation(data.text)
-            } catch (err) {
-              console.error('Could not create saved conversation:', err)
-            }
+            void ensureConversation(data.text).catch(err => console.error('Could not create saved conversation:', err))
           }
           
           // Track text input tokens (from voice transcription)
@@ -519,7 +559,7 @@ function App() {
             ...prev,
             textInputTokens: prev.textInputTokens + estimatedTokens
           }))
-          setTranscript(prev => {
+          updateTranscript(prev => {
             // Check if last message is from user
             if (prev.length > 0 && prev[prev.length - 1].role === 'user') {
               // Append to existing user message
@@ -531,8 +571,14 @@ function App() {
               return [...prev, { role: 'user', text: data.text }]
             }
           })
+          if (textOnlyResponsesRef.current) {
+            pendingSpokenTextRef.current = mergeStreamingText(pendingSpokenTextRef.current, data.text)
+            if (transcriptionDispatchTimerRef.current) clearTimeout(transcriptionDispatchTimerRef.current)
+            transcriptionDispatchTimerRef.current = setTimeout(flushPendingSpokenText, 650)
+          }
         } else if (data.type === 'turn_complete') {
           console.log('AI finished speaking')
+          if (textOnlyResponsesRef.current) flushPendingSpokenText()
         } else if (data.type === 'error') {
           console.error('Server error:', data.message)
           setError(data.message)
@@ -844,8 +890,42 @@ function App() {
 
   const handleVoiceInputModeChange = (event) => {
     const mode = event.target.value
+    const previousMode = voiceInputMode
     setVoiceInputMode(mode)
     localStorage.setItem('voiceInputMode', mode)
+    if (textOnlyResponses && previousMode === 'gemini-audio' && mode !== 'gemini-audio' && wsRef.current) {
+      endConversation()
+    }
+  }
+
+  const handleTextOnlyResponsesChange = (event) => {
+    const enabled = event.target.value === 'text'
+    textOnlyResponsesRef.current = enabled
+    setTextOnlyResponses(enabled)
+    localStorage.setItem('textOnlyResponses', String(enabled))
+
+    if (enabled) {
+      if (voiceInputMode !== 'gemini-audio') {
+        voiceInputModeBeforeTextOnlyRef.current = voiceInputMode
+        setVoiceInputMode('gemini-audio')
+        localStorage.setItem('voiceInputMode', 'gemini-audio')
+      }
+      if (wsRef.current) endConversation()
+      audioQueueRef.current = []
+      if (playingAudioSourceRef.current) {
+        try { playingAudioSourceRef.current.stop() } catch {}
+        playingAudioSourceRef.current.disconnect()
+        playingAudioSourceRef.current = null
+      }
+      isPlayingRef.current = false
+    } else {
+      if (wsRef.current) endConversation()
+      if (voiceInputModeBeforeTextOnlyRef.current) {
+        setVoiceInputMode(voiceInputModeBeforeTextOnlyRef.current)
+        localStorage.setItem('voiceInputMode', voiceInputModeBeforeTextOnlyRef.current)
+        voiceInputModeBeforeTextOnlyRef.current = null
+      }
+    }
   }
 
   const handleKeepMicAfterSendChange = () => {
@@ -866,7 +946,7 @@ function App() {
       endConversation()
       activeConversationIdRef.current = conversation.id
       setActiveConversationId(conversation.id)
-      setTranscript(conversation.messages || [])
+      updateTranscript(conversation.messages || [])
       setIsHistoricalView(true)
       setShowHistory(false)
       setError(null)
@@ -888,7 +968,7 @@ function App() {
     endConversation()
     activeConversationIdRef.current = null
     setActiveConversationId(null)
-    setTranscript([])
+    updateTranscript([])
     setTextInput('')
     setIsHistoricalView(false)
     setShowHistory(false)
@@ -903,7 +983,8 @@ function App() {
       totalCost: 0
     })
     await refreshConversations().catch(err => console.error('Could not refresh chat history:', err))
-    if (!wasViewingHistory) {
+    const needsLiveConnection = !textOnlyResponses || voiceInputMode === 'gemini-audio'
+    if (!wasViewingHistory && needsLiveConnection) {
       setTimeout(() => { void startConversation() }, 100)
     }
   }
@@ -920,9 +1001,10 @@ function App() {
         endConversation()
         activeConversationIdRef.current = null
         setActiveConversationId(null)
-        setTranscript([])
+        updateTranscript([])
         setIsHistoricalView(false)
-        if (!isHistoricalView) setTimeout(() => { void startConversation() }, 100)
+        const needsLiveConnection = !textOnlyResponses || voiceInputMode === 'gemini-audio'
+        if (!isHistoricalView && needsLiveConnection) setTimeout(() => { void startConversation() }, 100)
       }
 
       setConversations(previous => previous.filter(item => item.id !== conversation.id))
@@ -935,6 +1017,11 @@ function App() {
 
   // End conversation
   const endConversation = () => {
+    if (transcriptionDispatchTimerRef.current) {
+      clearTimeout(transcriptionDispatchTimerRef.current)
+      transcriptionDispatchTimerRef.current = null
+    }
+    pendingSpokenTextRef.current = ''
     if (wsRef.current) {
       wsRef.current.close()
       wsRef.current = null
@@ -993,6 +1080,101 @@ function App() {
     shouldAutoScrollRef.current = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80
   }
 
+  const sendTextOnlyContent = async (text, { userAlreadyAdded = false } = {}) => {
+    if (isHistoricalView) return
+    if (isGeneratingTextRef.current) {
+      if (userAlreadyAdded) queuedSpokenTextRef.current.push(text)
+      return
+    }
+    isGeneratingTextRef.current = true
+    setIsGeneratingText(true)
+    setError(null)
+    setStatus('Generating text response...')
+
+    const currentMessages = transcriptRef.current
+    const conversationMessages = userAlreadyAdded
+      ? [...currentMessages]
+      : [...currentMessages, { role: 'user', text }]
+    const assistantMessageIndex = conversationMessages.length
+    let conversationId
+    let assistantText = ''
+
+    try {
+      conversationId = await ensureConversation(text)
+      updateTranscript([...conversationMessages, { role: 'assistant', text: '' }])
+      if (!userAlreadyAdded) {
+        setTokenUsage(previous => ({
+          ...previous,
+          textInputTokens: previous.textInputTokens + Math.ceil(text.length / 4)
+        }))
+      }
+
+      const response = await fetch(`${API_BASE_URL}/text-response`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: conversationMessages })
+      })
+      if (!response.ok) {
+        const detail = await response.text()
+        throw new Error(detail || 'Text generation request failed')
+      }
+      if (!response.body) throw new Error('The server did not return a text stream')
+
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let pending = ''
+      const handleStreamLine = (line) => {
+        if (!line.trim()) return
+        const event = JSON.parse(line)
+        if (event.error) throw new Error(event.error)
+        if (!event.text) return
+
+        assistantText += event.text
+        setTokenUsage(previous => ({
+          ...previous,
+          textOutputTokens: previous.textOutputTokens + Math.ceil(event.text.length / 4)
+        }))
+        updateTranscript(previous => {
+          const updated = [...previous]
+          const message = updated[assistantMessageIndex]
+          if (message?.role === 'assistant') updated[assistantMessageIndex] = { ...message, text: message.text + event.text }
+          return updated
+        })
+      }
+
+      while (true) {
+        const { value, done } = await reader.read()
+        pending += decoder.decode(value || new Uint8Array(), { stream: !done })
+        const lines = pending.split('\n')
+        pending = lines.pop() || ''
+        lines.forEach(handleStreamLine)
+        if (done) break
+      }
+      if (pending.trim()) handleStreamLine(pending)
+      if (!assistantText) throw new Error('The text model returned an empty response')
+
+      await persistConversation(conversationId, transcriptRef.current)
+      await refreshConversations()
+      setStatus('Text response complete')
+    } catch (err) {
+      console.error('Text-only response failed:', err)
+      setError(err.message || 'Text generation failed')
+      updateTranscript(previous => {
+        const updated = [...previous]
+        if (updated[assistantMessageIndex]?.role === 'assistant' && !updated[assistantMessageIndex].text) {
+          updated.splice(assistantMessageIndex, 1)
+        }
+        return updated
+      })
+      setStatus('Text response failed')
+    } finally {
+      isGeneratingTextRef.current = false
+      setIsGeneratingText(false)
+      const queuedText = queuedSpokenTextRef.current.shift()
+      if (queuedText) setTimeout(() => { void sendTextOnlyContent(queuedText, { userAlreadyAdded: true }) }, 0)
+    }
+  }
+
   // Send typed or browser-transcribed speech through the same text path.
   const sendTextContent = async (message) => {
     const text = message.trim()
@@ -1001,6 +1183,10 @@ function App() {
     }
     if (isHistoricalView) {
       setError('Open a new chat to send a message.')
+      return
+    }
+    if (textOnlyResponses) {
+      await sendTextOnlyContent(text)
       return
     }
 
@@ -1035,7 +1221,7 @@ function App() {
     }))
     
     // Add to transcript
-    setTranscript(prev => [...prev, { role: 'user', text }])
+    updateTranscript(prev => [...prev, { role: 'user', text }])
     
     // Send to server
     wsRef.current.send(JSON.stringify({
@@ -1046,7 +1232,7 @@ function App() {
 
   const sendTextMessage = async () => {
     const message = textInput.trim()
-    if (!message) return
+    if (!message || isGeneratingText) return
     setTextInput('')
     await sendTextContent(message)
   }
@@ -1058,7 +1244,7 @@ function App() {
   const handleKeyPress = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
-      sendTextMessage()
+      if (!isGeneratingText) sendTextMessage()
     }
   }
 
@@ -1156,9 +1342,22 @@ function App() {
                 <option value="browser-text">Browser dictation (send as text)</option>
                 <option value="gemini-audio">Gemini Live audio (multilingual)</option>
               </select>
-              <small>{voiceInputMode === 'gemini-audio'
-                ? 'Gemini receives audio directly and can switch languages naturally.'
-                : 'Fast text submission; choose one recognition language below.'}</small>
+              <small>{textOnlyResponses
+                ? voiceInputMode === 'gemini-audio'
+                  ? 'Gemini Live transcribes your speech; a fast text model writes the reply without voice.'
+                  : 'Browser dictation transcribes your speech; choose a recognition language below.'
+                : voiceInputMode === 'gemini-audio'
+                  ? 'Gemini receives audio directly and can switch languages naturally.'
+                  : 'Fast text submission; choose one recognition language below.'}</small>
+            </label>
+
+            <label className="setting-field">
+              <span>AI response</span>
+              <select value={textOnlyResponses ? 'text' : 'voice'} onChange={handleTextOnlyResponsesChange}>
+                <option value="voice">Voice and text</option>
+                <option value="text">Text only (mute AI voice)</option>
+              </select>
+              <small>Uses a fast text model and skips AI voice generation.</small>
             </label>
 
             {voiceInputMode === 'browser-text' && (
@@ -1233,7 +1432,7 @@ function App() {
             placeholder={isHistoricalView ? 'Past chats are read-only. Start a new chat to continue.' : 'Type a message or use the mic to dictate'}
             className="chat-input"
             rows={2}
-            disabled={isHistoricalView}
+            disabled={isHistoricalView || isGeneratingText}
           />
 
           <div className="composer-toolbar">
@@ -1242,7 +1441,7 @@ function App() {
                 className={`action-btn mic-btn ${isRecording ? 'recording' : ''}`}
                 title={isRecording ? 'Stop recording' : 'Start voice input'}
                 onClick={isRecording ? stopAudioCapture : startAudioCapture}
-                disabled={isHistoricalView}
+                disabled={isHistoricalView || isGeneratingText}
               >
                 {isRecording ? (
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="2" /></svg>
@@ -1312,7 +1511,7 @@ function App() {
             <button
               className="send-btn"
               onClick={sendTextMessage}
-              disabled={!textInput.trim() || isHistoricalView}
+              disabled={!textInput.trim() || isHistoricalView || isGeneratingText}
               title={isConnected ? 'Send message' : 'Send (will auto-connect)'}
             >
               <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" /></svg>
@@ -1323,8 +1522,8 @@ function App() {
         {/* Bottom Bar */}
         <div className="bottom-bar">
           <div className="status-info">
-            <span className={`connection-dot ${isConnected ? 'connected' : ''}`} />
-            <span>{isConnected ? 'Connected' : 'Disconnected'}</span>
+            <span className={`connection-dot ${isConnected || textOnlyResponses ? 'connected' : ''}`} />
+            <span>{isGeneratingText ? 'Generating…' : textOnlyResponses ? 'Text mode' : isConnected ? 'Connected' : 'Disconnected'}</span>
           </div>
 
           {isConnected && (

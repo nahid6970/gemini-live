@@ -5,7 +5,9 @@ Handles WebSocket connections and proxies to Google's Gemini Live API
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 import asyncio
+import httpx
 import websockets
 import json
 import base64
@@ -95,6 +97,65 @@ class ConversationUpdate(BaseModel):
     model: Optional[str] = None
 
 
+class TextResponseRequest(BaseModel):
+    messages: list[SavedMessage]
+
+
+@app.post("/text-response")
+async def generate_text_response(payload: TextResponseRequest):
+    """Stream a fast text-only answer without opening a Gemini Live audio session."""
+    conversation = payload.messages[-24:]
+    if not conversation or conversation[-1].role != "user":
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail="The latest conversation message must be from the user")
+
+    context = "\n".join(
+        f"{'User' if message.role == 'user' else 'Assistant'}: {message.text}"
+        for message in conversation
+    )
+    request_body = {
+        "model": settings.TEXT_MODEL_NAME,
+        "input": f"Continue this conversation and respond to its final user message.\n\n{context}",
+        "system_instruction": f"{load_system_instruction()}\n\nRespond with text only. Do not generate or request audio.",
+        "stream": True,
+        "store": False,
+    }
+
+    async def stream_reply():
+        endpoint = "https://generativelanguage.googleapis.com/v1beta/interactions"
+        headers = {"x-goog-api-key": settings.GOOGLE_API_KEY}
+        try:
+            timeout = httpx.Timeout(connect=15.0, read=120.0, write=15.0, pool=15.0)
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                async with client.stream("POST", endpoint, headers=headers, json=request_body) as response:
+                    if response.status_code >= 400:
+                        detail = (await response.aread()).decode("utf-8", errors="replace")
+                        yield json.dumps({"error": detail}, ensure_ascii=False) + "\n"
+                        return
+
+                    async for line in response.aiter_lines():
+                        if not line.startswith("data:"):
+                            continue
+                        event_data = line[5:].strip()
+                        if not event_data or event_data == "[DONE]":
+                            continue
+                        try:
+                            event = json.loads(event_data)
+                        except json.JSONDecodeError:
+                            continue
+
+                        delta = event.get("delta", {})
+                        if event.get("event_type") == "step.delta" and delta.get("type") == "text":
+                            yield json.dumps({"text": delta.get("text", "")}, ensure_ascii=False) + "\n"
+                        elif event.get("event_type") == "error":
+                            yield json.dumps({"error": event.get("error", {}).get("message", "Text generation failed")}, ensure_ascii=False) + "\n"
+        except Exception as error:
+            logger.exception("Text-only generation failed")
+            yield json.dumps({"error": str(error)}, ensure_ascii=False) + "\n"
+
+    return StreamingResponse(stream_reply(), media_type="application/x-ndjson")
+
+
 @app.get("/conversations")
 async def list_conversations():
     return {"conversations": chat_store.list_conversations()}
@@ -140,6 +201,7 @@ async def websocket_endpoint(websocket: WebSocket):
     """
     await websocket.accept()
     logger.info("Client connected")
+    transcription_only = websocket.query_params.get("transcription_only", "false").lower() == "true"
     
     gemini_ws: Optional[websockets.WebSocketClientProtocol] = None
     
@@ -154,6 +216,14 @@ async def websocket_endpoint(websocket: WebSocket):
             logger.info(f"Connected to Gemini Live API: {settings.MODEL_NAME}")
             
             # Send initial setup message to Gemini
+            system_instruction = load_system_instruction()
+            if transcription_only:
+                system_instruction += (
+                    "\n\nTranscription bridge mode: listen to the user's speech and provide input transcription only. "
+                    "Transcribe faithfully in the language spoken; for Bengali/Bangla, preserve Bengali script and do not translate. "
+                    "Do not answer, acknowledge, summarize, or speak to the user. Stay silent after each utterance."
+                )
+
             setup_message = {
                 "setup": {
                     "model": f"models/{settings.MODEL_NAME}",
@@ -163,10 +233,11 @@ async def websocket_endpoint(websocket: WebSocket):
                     "systemInstruction": {
                         "parts": [
                             {
-                                "text": load_system_instruction()
+                                "text": system_instruction
                             }
                         ]
                     },
+                    "inputAudioTranscription": {},
                     "outputAudioTranscription": {}
                 }
             }
