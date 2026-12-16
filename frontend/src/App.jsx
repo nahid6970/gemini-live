@@ -1578,6 +1578,12 @@ function App() {
                   </div>
                 )}
               </div>
+              {isGeneratingText && (
+                <div className="model-generation-status" role="status" aria-live="polite">
+                  <span className="generation-spinner" aria-hidden="true" />
+                  <span>Generating · {TEXT_MODEL_NAME}</span>
+                </div>
+              )}
             </div>
 
             <button
@@ -1594,14 +1600,11 @@ function App() {
         {/* Bottom Bar */}
         <div className="bottom-bar">
           <div className="status-info">
-            <span className={`connection-dot ${isConnected || textOnlyResponses ? 'connected' : ''}`} />
-            <span>{isGeneratingText
-              ? `Generating · ${TEXT_MODEL_NAME}`
-              : textOnlyResponses
-                ? `Text · ${TEXT_MODEL_NAME}`
-                : isConnected
-                  ? `Connected · ${selectedModel || 'Gemini Live'}`
-                  : 'Disconnected'}</span>
+            <span>{textOnlyResponses
+              ? `Text · ${TEXT_MODEL_NAME}`
+              : isConnected
+                ? `Connected · ${selectedModel || 'Gemini Live'}`
+                : 'Disconnected'}</span>
           </div>
 
           {isConnected && (
