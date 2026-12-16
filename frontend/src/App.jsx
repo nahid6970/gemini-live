@@ -184,6 +184,7 @@ function App() {
   
   const [showSettings, setShowSettings] = useState(false)
   const [showModelSelector, setShowModelSelector] = useState(false)
+  const [showTextModelSelector, setShowTextModelSelector] = useState(false)
   const [modelSearch, setModelSearch] = useState('')
   const [voiceInputMode, setVoiceInputMode] = useState(() => localStorage.getItem('voiceInputMode') || 'browser-text')
   const [keepMicOnAfterSend, setKeepMicOnAfterSend] = useState(() => localStorage.getItem('voiceKeepMicAfterAutoSend') === 'true')
@@ -1112,11 +1113,14 @@ function App() {
       if (showModelSelector && !e.target.closest('.model-picker')) {
         setShowModelSelector(false)
       }
+      if (showTextModelSelector && !e.target.closest('.text-model-picker')) {
+        setShowTextModelSelector(false)
+      }
     }
     
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [showHistory, showSettings, showModelSelector])
+  }, [showHistory, showSettings, showModelSelector, showTextModelSelector])
 
   // Keep the latest streamed line in view without animated movement.
   useLayoutEffect(() => {
@@ -1435,19 +1439,6 @@ function App() {
               <small>Uses a fast text model and skips AI voice generation.</small>
             </div>
 
-            {textOnlyResponses && (
-              <div className="setting-field">
-                <span>Text response model</span>
-                <SettingChoices
-                  label="Text response model"
-                  value={textModelName}
-                  onChange={handleTextModelChange}
-                  options={TEXT_MODEL_OPTIONS}
-                />
-                <small>Choose the model used for text replies and transcribed speech.</small>
-              </div>
-            )}
-
             {voiceInputMode === 'browser-text' && (
               <>
                 <div className="setting-field">
@@ -1606,6 +1597,42 @@ function App() {
                   </div>
                 )}
               </div>
+              {textOnlyResponses && (
+                <div className="model-picker text-model-picker">
+                  <button
+                    className="model-picker-button text-model-picker-button"
+                    onClick={() => setShowTextModelSelector(value => !value)}
+                    aria-expanded={showTextModelSelector}
+                    aria-label={`Select text response model, currently ${textModelName}`}
+                    title="Select text response model"
+                  >
+                    <span className="model-picker-mark">✣</span>
+                    <span className="model-picker-name">{textModelName}</span>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m6 9 6 6 6-6" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                  </button>
+                  {showTextModelSelector && (
+                    <div className="model-selector-popup text-model-selector-popup">
+                      <div className="model-selector-header"><span>Text response model</span></div>
+                      <div className="model-list">
+                        {TEXT_MODEL_OPTIONS.map(model => (
+                          <button
+                            key={model.value}
+                            className={`model-item ${textModelName === model.value ? 'selected' : ''}`}
+                            onClick={() => {
+                              handleTextModelChange(model.value)
+                              setShowTextModelSelector(false)
+                            }}
+                          >
+                            <span className="model-list-mark">✣</span>
+                            <span className="model-name">{model.label}</span>
+                            {textModelName === model.value && <span className="model-selected-check">✓</span>}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
               {isGeneratingText && (
                 <div className="model-generation-status" role="status" aria-live="polite">
                   <span className="generation-spinner" aria-hidden="true" />
