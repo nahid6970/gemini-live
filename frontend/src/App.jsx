@@ -626,21 +626,20 @@ function App() {
         } else if (data.type === 'turn_complete') {
           console.log('AI finished speaking')
           if (textOnlyResponsesRef.current) flushPendingSpokenText()
-          if (
-            voiceInputMode === 'gemini-audio'
-            && keepMicOnAfterSendRef.current
-            && !processorRef.current
-            && !isHistoricalView
-          ) {
-            setTimeout(() => {
-              if (
-                keepMicOnAfterSendRef.current
-                && !processorRef.current
-                && wsRef.current?.readyState === WebSocket.OPEN
-              ) {
-                void startNativeAudioCapture()
-              }
-            }, 200)
+          if (voiceInputMode === 'gemini-audio' && !isHistoricalView) {
+            if (!keepMicOnAfterSendRef.current && processorRef.current) {
+              stopNativeAudioCapture()
+            } else if (keepMicOnAfterSendRef.current && !processorRef.current) {
+              setTimeout(() => {
+                if (
+                  keepMicOnAfterSendRef.current
+                  && !processorRef.current
+                  && wsRef.current?.readyState === WebSocket.OPEN
+                ) {
+                  void startNativeAudioCapture()
+                }
+              }, 200)
+            }
           }
         } else if (data.type === 'error') {
           console.error('Server error:', data.message)
