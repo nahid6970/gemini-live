@@ -51,15 +51,46 @@ const formatAssistantLists = (text) => {
 }
 
 const formatAssistantMath = (text) => {
-  const normalizedDelimiters = text.replace(/\${3}([\s\S]*?)\${3}/g, '$$$1$$')
+  let normalizedDelimiters = text.replace(/\${3}([\s\S]*?)\${3}/g, '$$$1$$')
+  const containsLatex = /\\(?:sum|prod|int|lim|frac|dfrac|tfrac|sqrt|times|div|cdot)\b/.test(normalizedDelimiters)
+  if (containsLatex) {
+    let insideDisplayMath = false
+    normalizedDelimiters = normalizedDelimiters.split('\n').map((line) => {
+      if (line.trim() === '$$') {
+        insideDisplayMath = !insideDisplayMath
+        return line
+      }
+      if (insideDisplayMath) return line
+
+      const delimiters = line.match(/\${1,2}/g) || []
+      const delimiterMatches = [...line.matchAll(/\${1,2}/g)]
+      const hasBalancedSameType = delimiters.length > 0
+        && delimiters.length % 2 === 0
+        && delimiters.every((delimiter) => delimiter === delimiters[0])
+      const delimitersReversedAroundLatex = delimiters.length === 2
+        && delimiterMatches[0].index > line.search(/\\(?:sum|prod|int|lim|frac|dfrac|tfrac|sqrt)\b/)
+        && /\\(?:sum|prod|int|lim|frac|dfrac|tfrac|sqrt)\b/.test(line.slice(delimiterMatches[1].index + delimiterMatches[1][0].length))
+      return delimiters.length > 0 && (!hasBalancedSameType || delimitersReversedAroundLatex)
+        ? line.replace(/\${1,2}/g, '')
+        : line
+    }).join('\n')
+  }
+
   const mathOrCode = /(\$\$[\s\S]*?\$\$|\$[^$\n]*\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|`[^`]*`)/g
-  const bareLatexCommand = /\\(?:sum|prod|int|lim|frac|dfrac|tfrac|sqrt)\b/g
-  const bareFraction = /\\(?:dfrac|tfrac|frac)\s*\{[^{}\n]*\}\s*\{[^{}\n]*\}/g
+  const bareLatexCommand = /\\(?:sum|prod|int|lim|frac|dfrac|tfrac|sqrt|times|div|cdot)\b/g
+  const bareFraction = /\\(?:dfrac|tfrac|frac)\s*\{[^{}\n]*\}\s*\{[^{}\n]*\}(?:\s*\\(?:div|cdot|times|pm|mp)\s*[\d./]+)*(?:\s*=\s*[\d./]+)?/g
+  const bareOperatorExpression = /[\d./]+\s*\\(?:times|div|cdot)\s*[\d./]+(?:\s*=\s*[\d./]+)?/g
 
   const formatBareMath = (plainText) => plainText.split('\n').map((line) => {
+    const wrapBareExpressions = (value) => value
+      .replace(bareFraction, (formula) => `$${formula}$`)
+      .replace(bareOperatorExpression, (formula) => `$${formula}$`)
+      .replace(/\\times\b/g, '×')
+      .replace(/\\div\b/g, '÷')
+      .replace(/\\cdot\b/g, '·')
     const command = bareLatexCommand.exec(line)
     bareLatexCommand.lastIndex = 0
-    if (!command) return line.replace(bareFraction, (formula) => `$${formula}$`)
+    if (!command) return wrapBareExpressions(line)
 
     // Models often put an undelimited equation after a label, e.g. "Formula: S_n = \\sum...".
     const labelEnd = line.lastIndexOf(':', command.index)
@@ -71,7 +102,7 @@ const formatAssistantMath = (text) => {
       }
     }
 
-    return line.replace(bareFraction, (formula) => `$${formula}$`)
+    return wrapBareExpressions(line)
   }).join('\n')
 
   return normalizedDelimiters
