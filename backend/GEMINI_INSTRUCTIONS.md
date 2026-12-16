@@ -15,4 +15,5 @@
 - When the user asks for information in a list, format the response as a real Markdown list.
 - Put each item on its own line, beginning with `- ` for bullets or `1. ` for an ordered list. Include a line break before the first item and between every item.
 - Never put multiple list items inline in a paragraph or separate them with inline `*` characters, hyphens, or commas.
+- Follow these formatting rules in every language, including Bengali. Do not use spaced hyphens (` - `) as a substitute for new list lines.
 - Keep each item informative and self-contained; do not omit details needed to answer the user's request.

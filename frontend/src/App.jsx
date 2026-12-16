@@ -28,6 +28,27 @@ const mergeStreamingText = (currentText, incomingText) => {
   return `${current} ${incoming}`
 }
 
+const formatAssistantLists = (text) => {
+  // Live transcription sometimes flattens a requested list into one paragraph,
+  // especially for Bengali, using " - " between labeled items.
+  return text.split('\n').map((line) => {
+    if (/^\s*(?:[-*+]\s+|\d+[.)]\s+)/.test(line)) return line
+
+    const separator = /\s+-\s+(?=\S)/g
+    const matches = [...line.matchAll(separator)]
+    if (matches.length < 2) return line
+
+    let isFirstItem = true
+    return line.replace(separator, () => {
+      if (isFirstItem) {
+        isFirstItem = false
+        return '\n\n- '
+      }
+      return '\n- '
+    })
+  }).join('\n')
+}
+
 const formatAssistantMath = (text) => {
   const normalizedDelimiters = text.replace(/\${3}([\s\S]*?)\${3}/g, '$$$1$$')
   const mathOrCode = /(\$\$[\s\S]*?\$\$|\$[^$\n]*\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|`[^`]*`)/g
@@ -918,7 +939,7 @@ function App() {
                   {msg.role === 'assistant' && (
                     <div className="assistant-response">
                       <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
-                        {formatAssistantMath(msg.text)}
+                        {formatAssistantMath(formatAssistantLists(msg.text))}
                       </ReactMarkdown>
                     </div>
                   )}
