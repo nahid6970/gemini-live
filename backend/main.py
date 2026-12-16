@@ -9,6 +9,7 @@ import asyncio
 import websockets
 import json
 import base64
+from pathlib import Path
 from typing import Optional
 import logging
 from config import settings
@@ -16,6 +17,21 @@ from config import settings
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+INSTRUCTION_FILE = Path(__file__).with_name("GEMINI_INSTRUCTIONS.md")
+
+
+def load_system_instruction():
+    """Combine the base prompt with the project-specific Markdown instructions."""
+    instruction_parts = [settings.SYSTEM_INSTRUCTION.strip()]
+    try:
+        markdown_instructions = INSTRUCTION_FILE.read_text(encoding="utf-8").strip()
+        if markdown_instructions:
+            instruction_parts.append(markdown_instructions)
+    except FileNotFoundError:
+        logger.warning("Gemini instruction file not found: %s", INSTRUCTION_FILE)
+
+    return "\n\n".join(instruction_parts)
 
 app = FastAPI(title="Gemini Live API Server")
 
@@ -89,7 +105,7 @@ async def websocket_endpoint(websocket: WebSocket):
                     "systemInstruction": {
                         "parts": [
                             {
-                                "text": settings.SYSTEM_INSTRUCTION
+                                "text": load_system_instruction()
                             }
                         ]
                     },

@@ -31,11 +31,30 @@ const mergeStreamingText = (currentText, incomingText) => {
 const formatAssistantMath = (text) => {
   const normalizedDelimiters = text.replace(/\${3}([\s\S]*?)\${3}/g, '$$$1$$')
   const mathOrCode = /(\$\$[\s\S]*?\$\$|\$[^$\n]*\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|`[^`]*`)/g
+  const bareLatexCommand = /\\(?:sum|prod|int|lim|frac|dfrac|tfrac|sqrt)\b/g
   const bareFraction = /\\(?:dfrac|tfrac|frac)\s*\{[^{}\n]*\}\s*\{[^{}\n]*\}/g
+
+  const formatBareMath = (plainText) => plainText.split('\n').map((line) => {
+    const command = bareLatexCommand.exec(line)
+    bareLatexCommand.lastIndex = 0
+    if (!command) return line.replace(bareFraction, (formula) => `$${formula}$`)
+
+    // Models often put an undelimited equation after a label, e.g. "Formula: S_n = \\sum...".
+    const labelEnd = line.lastIndexOf(':', command.index)
+    if (labelEnd >= 0) {
+      const formulaStart = labelEnd + 1
+      const formula = line.slice(formulaStart).trim()
+      if (formula) {
+        return `${line.slice(0, formulaStart)} $${formula.replace(/[.。]\s*$/, '')}$${/[.。]\s*$/.test(formula) ? formula.match(/[.。]\s*$/)[0] : ''}`
+      }
+    }
+
+    return line.replace(bareFraction, (formula) => `$${formula}$`)
+  }).join('\n')
 
   return normalizedDelimiters
     .split(mathOrCode)
-    .map((part, index) => index % 2 === 0 ? part.replace(bareFraction, (formula) => `$${formula}$`) : part)
+    .map((part, index) => index % 2 === 0 ? formatBareMath(part) : part)
     .join('')
 }
 
