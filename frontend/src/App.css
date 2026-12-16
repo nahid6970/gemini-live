@@ -135,6 +135,29 @@ body {
   color: #e0e0e0;
 }
 
+.assistant-response p {
+  margin: 0;
+}
+
+.assistant-response ul,
+.assistant-response ol {
+  padding-left: 24px;
+}
+
+.assistant-response .katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 0;
+}
+
+.assistant-response code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  background: #171717;
+  border-radius: 4px;
+  padding: 2px 5px;
+}
+
 .response-line {
   display: flex;
   gap: 12px;

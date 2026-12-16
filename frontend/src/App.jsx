@@ -1,4 +1,8 @@
 import { useState, useRef, useEffect, useLayoutEffect } from 'react'
+import ReactMarkdown from 'react-markdown'
+import remarkMath from 'remark-math'
+import rehypeKatex from 'rehype-katex'
+import 'katex/dist/katex.min.css'
 import './App.css'
 
 const mergeStreamingText = (currentText, incomingText) => {
@@ -22,6 +26,17 @@ const mergeStreamingText = (currentText, incomingText) => {
   }
 
   return `${current} ${incoming}`
+}
+
+const formatAssistantMath = (text) => {
+  const normalizedDelimiters = text.replace(/\${3}([\s\S]*?)\${3}/g, '$$$1$$')
+  const mathOrCode = /(\$\$[\s\S]*?\$\$|\$[^$\n]*\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|`[^`]*`)/g
+  const bareFraction = /\\(?:dfrac|tfrac|frac)\s*\{[^{}\n]*\}\s*\{[^{}\n]*\}/g
+
+  return normalizedDelimiters
+    .split(mathOrCode)
+    .map((part, index) => index % 2 === 0 ? part.replace(bareFraction, (formula) => `$${formula}$`) : part)
+    .join('')
 }
 
 function App() {
@@ -883,18 +898,9 @@ function App() {
                   )}
                   {msg.role === 'assistant' && (
                     <div className="assistant-response">
-                      {msg.text.split('\n').map((line, i) => {
-                        const match = line.match(/^(\d+)\.\s(.+)/)
-                        if (match) {
-                          return (
-                            <div key={i} className="response-line">
-                              <span className="line-number">{match[1]}.</span>
-                              <span className="line-text">{match[2]}</span>
-                            </div>
-                          )
-                        }
-                        return line ? <div key={i} className="response-line">{line}</div> : null
-                      })}
+                      <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
+                        {formatAssistantMath(msg.text)}
+                      </ReactMarkdown>
                     </div>
                   )}
                 </div>
