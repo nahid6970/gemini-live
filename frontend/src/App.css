@@ -151,8 +151,8 @@ body {
   padding: 4px 0;
 }
 
-.assistant-response .katex .mfrac > span > span:nth-child(3) {
-  padding-top: 0.08em;
+.assistant-response .katex .mfrac .mtight {
+  font-size: 0.9em;
 }
 
 .assistant-response code {
