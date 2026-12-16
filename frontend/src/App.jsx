@@ -29,6 +29,8 @@ const mergeStreamingText = (currentText, incomingText) => {
   return `${current} ${incoming}`
 }
 
+const API_BASE_URL = 'http://localhost:8000'
+
 const formatAssistantLists = (text) => {
   // Live transcription sometimes flattens a requested list into one paragraph,
   // especially for Bengali, using " - " between labeled items.
@@ -121,6 +123,11 @@ function App() {
   const [selectedModel, setSelectedModel] = useState('')
   const [isLoadingModels, setIsLoadingModels] = useState(true)
   const [textInput, setTextInput] = useState('')
+  const [conversations, setConversations] = useState([])
+  const [activeConversationId, setActiveConversationId] = useState(null)
+  const [historyLoaded, setHistoryLoaded] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
+  const [isHistoricalView, setIsHistoricalView] = useState(false)
   
   // Token tracking
   const [tokenUsage, setTokenUsage] = useState({
@@ -146,6 +153,8 @@ function App() {
   
   const messagesRef = useRef(null)
   const shouldAutoScrollRef = useRef(true)
+  const activeConversationIdRef = useRef(null)
+  const createConversationPromiseRef = useRef(null)
   
   const wsRef = useRef(null)
   const speechRecognitionRef = useRef(null)
@@ -197,22 +206,55 @@ function App() {
   useEffect(() => {
     fetchModels()
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    const restoreLatestConversation = async () => {
+      try {
+        const response = await fetch(`${API_BASE_URL}/conversations`)
+        if (!response.ok) throw new Error('Could not load saved conversations')
+        const data = await response.json()
+        if (cancelled) return
+        setConversations(data.conversations || [])
+
+        const latestConversation = data.conversations?.[0]
+        if (latestConversation) {
+          const detailResponse = await fetch(`${API_BASE_URL}/conversations/${latestConversation.id}`)
+          if (!detailResponse.ok) throw new Error('Could not restore the latest conversation')
+          const detail = await detailResponse.json()
+          if (cancelled) return
+          activeConversationIdRef.current = detail.id
+          setActiveConversationId(detail.id)
+          setTranscript(detail.messages || [])
+          setIsHistoricalView(true)
+        }
+      } catch (err) {
+        console.error('Could not restore chat history:', err)
+      } finally {
+        if (!cancelled) setHistoryLoaded(true)
+      }
+    }
+
+    restoreLatestConversation()
+    return () => { cancelled = true }
+  }, [])
   
   // Auto-connect on mount to warm up audio pipeline
   // This eliminates the delay on first voice message
   useEffect(() => {
     const autoConnect = async () => {
-      if (!isConnected && !wsRef.current) {
+      if (historyLoaded && !isHistoricalView && !isConnected && !wsRef.current) {
         console.log('🔥 Auto-connecting and warming up audio pipeline...')
         await startConversation()
       }
     }
     
     // Connect after page loads
+    if (!historyLoaded || isHistoricalView) return undefined
     const timer = setTimeout(autoConnect, 1000)
     
     return () => clearTimeout(timer)
-  }, [])
+  }, [historyLoaded, isHistoricalView])
 
   const fetchModels = async () => {
     try {
@@ -227,6 +269,58 @@ function App() {
       setIsLoadingModels(false)
     }
   }
+
+  const refreshConversations = async () => {
+    const response = await fetch(`${API_BASE_URL}/conversations`)
+    if (!response.ok) throw new Error('Could not load saved conversations')
+    const data = await response.json()
+    setConversations(data.conversations || [])
+  }
+
+  const ensureConversation = async (firstMessage = '') => {
+    if (activeConversationIdRef.current) return activeConversationIdRef.current
+    if (createConversationPromiseRef.current) return createConversationPromiseRef.current
+
+    createConversationPromiseRef.current = (async () => {
+      const response = await fetch(`${API_BASE_URL}/conversations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: firstMessage || 'New conversation', model: selectedModel })
+      })
+      if (!response.ok) throw new Error('Could not create a saved conversation')
+      const conversation = await response.json()
+      activeConversationIdRef.current = conversation.id
+      setActiveConversationId(conversation.id)
+      setConversations(previous => [conversation, ...previous.filter(item => item.id !== conversation.id)])
+      return conversation.id
+    })()
+
+    try {
+      return await createConversationPromiseRef.current
+    } finally {
+      createConversationPromiseRef.current = null
+    }
+  }
+
+  const persistConversation = async (conversationId, messages = transcript) => {
+    if (!conversationId || !messages.length) return
+    const response = await fetch(`${API_BASE_URL}/conversations/${conversationId}/messages`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages, model: selectedModel })
+    })
+    if (!response.ok) throw new Error('Could not save this conversation')
+  }
+
+  useEffect(() => {
+    if (!activeConversationId || isHistoricalView || transcript.length === 0) return undefined
+    const timer = setTimeout(() => {
+      persistConversation(activeConversationId, transcript)
+        .then(refreshConversations)
+        .catch(err => console.error('Could not save chat history:', err))
+    }, 600)
+    return () => clearTimeout(timer)
+  }, [activeConversationId, transcript, isHistoricalView, selectedModel])
 
   const handleModelChange = async (modelName) => {
     try {
@@ -382,7 +476,7 @@ function App() {
         }, 500)
       }
       
-      ws.onmessage = (event) => {
+      ws.onmessage = async (event) => {
         const data = JSON.parse(event.data)
         console.log('Received from server:', data.type)
         
@@ -393,6 +487,13 @@ function App() {
         } else if (data.type === 'text') {
           // Display AI transcript - combine with previous AI message if exists
           console.log('AI said:', data.text)
+          if (!activeConversationIdRef.current && !isHistoricalView) {
+            try {
+              await ensureConversation('Conversation')
+            } catch (err) {
+              console.error('Could not create saved conversation:', err)
+            }
+          }
           
           // Track text output tokens (rough estimate: ~4 chars per token)
           const estimatedTokens = Math.ceil(data.text.length / 4)
@@ -416,6 +517,13 @@ function App() {
         } else if (data.type === 'user_transcript') {
           // Display user's voice input
           console.log('User said:', data.text)
+          if (!isHistoricalView) {
+            try {
+              await ensureConversation(data.text)
+            } catch (err) {
+              console.error('Could not create saved conversation:', err)
+            }
+          }
           
           // Track text input tokens (from voice transcription)
           const estimatedTokens = Math.ceil(data.text.length / 4)
@@ -759,6 +867,59 @@ function App() {
     localStorage.setItem('voiceKeepMicAfterAutoSend', String(keepMicOn))
   }
 
+  const openSavedConversation = async (conversationId) => {
+    try {
+      if (activeConversationIdRef.current && !isHistoricalView) {
+        await persistConversation(activeConversationIdRef.current, transcript)
+      }
+      const response = await fetch(`${API_BASE_URL}/conversations/${conversationId}`)
+      if (!response.ok) throw new Error('Could not open saved conversation')
+      const conversation = await response.json()
+      endConversation()
+      activeConversationIdRef.current = conversation.id
+      setActiveConversationId(conversation.id)
+      setTranscript(conversation.messages || [])
+      setIsHistoricalView(true)
+      setShowHistory(false)
+      setError(null)
+    } catch (err) {
+      setError(err.message || 'Could not open saved conversation')
+    }
+  }
+
+  const startNewConversation = async () => {
+    const wasViewingHistory = isHistoricalView
+    try {
+      if (activeConversationIdRef.current && !isHistoricalView) {
+        await persistConversation(activeConversationIdRef.current, transcript)
+      }
+    } catch (err) {
+      console.error('Could not save the current conversation before starting a new one:', err)
+    }
+
+    endConversation()
+    activeConversationIdRef.current = null
+    setActiveConversationId(null)
+    setTranscript([])
+    setTextInput('')
+    setIsHistoricalView(false)
+    setShowHistory(false)
+    setError(null)
+    sessionStartTimeRef.current = null
+    audioChunksSentRef.current = 0
+    setTokenUsage({
+      audioInputSeconds: 0,
+      audioOutputSeconds: 0,
+      textInputTokens: 0,
+      textOutputTokens: 0,
+      totalCost: 0
+    })
+    await refreshConversations().catch(err => console.error('Could not refresh chat history:', err))
+    if (!wasViewingHistory) {
+      setTimeout(() => { void startConversation() }, 100)
+    }
+  }
+
   // End conversation
   const endConversation = () => {
     if (wsRef.current) {
@@ -790,6 +951,9 @@ function App() {
   // Close model selector on click outside
   useEffect(() => {
     const handleClickOutside = (e) => {
+      if (showHistory && !e.target.closest('.history-layer')) {
+        setShowHistory(false)
+      }
       if (showSettings && !e.target.closest('.settings-layer') && !e.target.closest('.settings-panel')) {
         setShowSettings(false)
       }
@@ -800,7 +964,7 @@ function App() {
     
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [showSettings, showModelSelector])
+  }, [showHistory, showSettings, showModelSelector])
 
   // Keep the latest streamed line in view without animated movement.
   useLayoutEffect(() => {
@@ -821,6 +985,17 @@ function App() {
     const text = message.trim()
     if (!text) {
       return
+    }
+    if (isHistoricalView) {
+      setError('Open a new chat to send a message.')
+      return
+    }
+
+    try {
+      await ensureConversation(text)
+    } catch (err) {
+      console.error('Could not create saved conversation:', err)
+      setError('Chat history could not be saved. Check that the backend is running.')
     }
 
     // Auto-connect if not connected
@@ -882,6 +1057,50 @@ function App() {
           Worked for {Math.floor((Date.now() - sessionStartTimeRef.current) / 1000)}s
         </div>
       )}
+
+      <div className="history-layer">
+        <button
+          className="history-button"
+          onClick={() => setShowHistory(value => !value)}
+          title="Chat history"
+          aria-label="Chat history"
+          aria-expanded={showHistory}
+        >
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3 6h18M3 12h18M3 18h18" />
+            <circle cx="6" cy="6" r=".5" fill="currentColor" />
+          </svg>
+        </button>
+
+        {showHistory && (
+          <section className="history-panel" aria-label="Saved conversations">
+            <div className="history-panel-header">
+              <div>
+                <h2>Chat history</h2>
+                <p>Saved on this device</p>
+              </div>
+              <button className="history-new-chat" onClick={startNewConversation}>New chat</button>
+            </div>
+            <div className="history-list">
+              {conversations.length === 0 ? (
+                <p className="history-empty">Your saved conversations will appear here.</p>
+              ) : conversations.map(conversation => (
+                <button
+                  key={conversation.id}
+                  className={`history-item ${activeConversationId === conversation.id ? 'active' : ''}`}
+                  onClick={() => openSavedConversation(conversation.id)}
+                >
+                  <span className="history-item-title">{conversation.title || 'New conversation'}</span>
+                  <span className="history-item-meta">
+                    {conversation.message_count || 0} messages · {new Date(conversation.updated_at).toLocaleString()}
+                  </span>
+                </button>
+              ))}
+            </div>
+            {isHistoricalView && <p className="history-readonly-note">Past chats are read-only. Start a new chat to continue.</p>}
+          </section>
+        )}
+      </div>
 
       <div className="settings-layer">
         <button
@@ -987,9 +1206,10 @@ function App() {
             value={textInput}
             onChange={handleTextInputChange}
             onKeyDown={handleKeyPress}
-            placeholder="Type a message or use the mic to dictate"
+            placeholder={isHistoricalView ? 'Past chats are read-only. Start a new chat to continue.' : 'Type a message or use the mic to dictate'}
             className="chat-input"
             rows={2}
+            disabled={isHistoricalView}
           />
 
           <div className="composer-toolbar">
@@ -998,6 +1218,7 @@ function App() {
                 className={`action-btn mic-btn ${isRecording ? 'recording' : ''}`}
                 title={isRecording ? 'Stop recording' : 'Start voice input'}
                 onClick={isRecording ? stopAudioCapture : startAudioCapture}
+                disabled={isHistoricalView}
               >
                 {isRecording ? (
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="2" /></svg>
@@ -1027,7 +1248,8 @@ function App() {
                   className="model-picker-button"
                   onClick={() => setShowModelSelector(value => !value)}
                   aria-expanded={showModelSelector}
-                  title="Select model"
+                  title={isHistoricalView ? 'Start a new chat to change models' : 'Select model'}
+                  disabled={isHistoricalView}
                 >
                   <span className="model-picker-mark">✣</span>
                   <span className="model-picker-name">{selectedModel || 'Select model'}</span>
@@ -1066,7 +1288,7 @@ function App() {
             <button
               className="send-btn"
               onClick={sendTextMessage}
-              disabled={!textInput.trim()}
+              disabled={!textInput.trim() || isHistoricalView}
               title={isConnected ? 'Send message' : 'Send (will auto-connect)'}
             >
               <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" /></svg>

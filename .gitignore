@@ -19,6 +19,7 @@ ENV/
 .env.*.local
 backend/.env
 backend/.env.local
+backend/data/
 *.env
 **/.env
 

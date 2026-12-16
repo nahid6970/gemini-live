@@ -10,9 +10,12 @@ import websockets
 import json
 import base64
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
+from uuid import uuid4
 import logging
+from pydantic import BaseModel
 from config import settings
+import chat_store
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -32,6 +35,9 @@ def load_system_instruction():
         logger.warning("Gemini instruction file not found: %s", INSTRUCTION_FILE)
 
     return "\n\n".join(instruction_parts)
+
+
+chat_store.initialize_database()
 
 app = FastAPI(title="Gemini Live API Server")
 
@@ -72,6 +78,58 @@ async def set_model(model_name: str):
     
     settings.MODEL_NAME = model_name
     return {"success": True, "model": settings.MODEL_NAME}
+
+
+class NewConversation(BaseModel):
+    title: str = "New conversation"
+    model: Optional[str] = None
+
+
+class SavedMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str
+
+
+class ConversationUpdate(BaseModel):
+    messages: list[SavedMessage]
+    model: Optional[str] = None
+
+
+@app.get("/conversations")
+async def list_conversations():
+    return {"conversations": chat_store.list_conversations()}
+
+
+@app.post("/conversations")
+async def create_conversation(payload: NewConversation):
+    title = payload.title.strip()[:80] or "New conversation"
+    return chat_store.create_conversation(str(uuid4()), title, payload.model)
+
+
+@app.get("/conversations/{conversation_id}")
+async def get_conversation(conversation_id: str):
+    conversation = chat_store.get_conversation(conversation_id)
+    if conversation is None:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return conversation
+
+
+@app.put("/conversations/{conversation_id}/messages")
+async def save_conversation_messages(conversation_id: str, payload: ConversationUpdate):
+    messages = [message.model_dump() for message in payload.messages]
+    if not chat_store.save_messages(conversation_id, messages, payload.model):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return {"success": True}
+
+
+@app.delete("/conversations/{conversation_id}")
+async def remove_conversation(conversation_id: str):
+    if not chat_store.delete_conversation(conversation_id):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return {"success": True}
 
 
 @app.websocket("/ws/gemini")
