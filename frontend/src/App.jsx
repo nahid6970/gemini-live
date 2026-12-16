@@ -1574,7 +1574,7 @@ function App() {
                     : 'Keep listening after each auto-sent phrase'}
               >
                 <span className="keep-recording-switch" aria-hidden="true"><span /></span>
-                <span>Keep mic on</span>
+                <span>Continue</span>
               </button>
 
               <div className="model-picker">
