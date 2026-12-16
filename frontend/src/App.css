@@ -49,8 +49,13 @@ body {
 /* Messages */
 .messages {
   flex: 1;
+  position: relative;
+  left: 50%;
+  width: 100vw;
+  max-width: none;
+  margin-left: -50vw;
   overflow-y: auto;
-  padding: 20px 0;
+  padding: 20px max(20px, calc((100vw - 850px) / 2 + 20px));
   display: flex;
   flex-direction: column;
   gap: 24px;
