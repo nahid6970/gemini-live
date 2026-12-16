@@ -23,15 +23,22 @@ function App() {
   const audioChunksSentRef = useRef(0)
   const sessionStartTimeRef = useRef(null)
   
-  // Model selector popup
-  const [showModelSelector, setShowModelSelector] = useState(false)
-  const [modelSearch, setModelSearch] = useState('')
+  const [showSettings, setShowSettings] = useState(false)
+  const [autoSendDelayMs, setAutoSendDelayMs] = useState(() => {
+    const savedDelay = Number(localStorage.getItem('voiceAutoSendDelayMs'))
+    return [0, 500, 1000, 1500, 2000, 3000].includes(savedDelay) ? savedDelay : 1500
+  })
+  const [speechLanguage, setSpeechLanguage] = useState(() => localStorage.getItem('speechLanguage') || '')
   
   const transcriptEndRef = useRef(null)
   
   const wsRef = useRef(null)
   const speechRecognitionRef = useRef(null)
   const recognizedSpeechRef = useRef('')
+  const interimSpeechRef = useRef('')
+  const speechPauseTimerRef = useRef(null)
+  const lastSpeechResultAtRef = useRef(0)
+  const manualSpeechStopRef = useRef(false)
   const audioContextRef = useRef(null)
   const audioQueueRef = useRef([])
   const isPlayingRef = useRef(false)
@@ -120,9 +127,6 @@ function App() {
       if (data.success) {
         setSelectedModel(modelName)
         setError(null)
-        setShowModelSelector(false)
-        setModelSearch('')
-        
         // Reconnect with new model if was connected
         if (isConnected) {
           console.log('Reconnecting with new model...')
@@ -138,10 +142,6 @@ function App() {
     }
   }
   
-  const filteredModels = availableModels.filter(model =>
-    model.toLowerCase().includes(modelSearch.toLowerCase())
-  )
-
   // Play audio received from Gemini
   const playAudio = async (base64Audio) => {
     try {
@@ -352,11 +352,13 @@ function App() {
       setError(null)
       setStatus('Listening...')
       recognizedSpeechRef.current = ''
+      interimSpeechRef.current = ''
+      manualSpeechStopRef.current = false
 
       const recognition = new SpeechRecognition()
       recognition.continuous = true
       recognition.interimResults = true
-      recognition.lang = navigator.language || 'en-US'
+      recognition.lang = speechLanguage || navigator.language || 'en-US'
 
       recognition.onresult = (event) => {
         let interimText = ''
@@ -364,17 +366,33 @@ function App() {
           const result = event.results[i]
           if (result.isFinal) {
             recognizedSpeechRef.current += `${result[0].transcript} `
+            interimSpeechRef.current = ''
           } else {
             interimText += result[0].transcript
           }
         }
-        setTextInput(`${recognizedSpeechRef.current}${interimText}`.trimStart())
+        interimSpeechRef.current = interimText
+        setTextInput(`${recognizedSpeechRef.current}${interimSpeechRef.current}`.trimStart())
+
+        if (autoSendDelayMs > 0 && (recognizedSpeechRef.current.trim() || interimText.trim())) {
+          lastSpeechResultAtRef.current = Date.now()
+          clearTimeout(speechPauseTimerRef.current)
+          speechPauseTimerRef.current = setTimeout(() => {
+            if (speechRecognitionRef.current) {
+              manualSpeechStopRef.current = false
+              setStatus('Pause detected - sending...')
+              speechRecognitionRef.current.stop()
+            }
+          }, autoSendDelayMs)
+        }
       }
 
       recognition.onerror = (event) => {
         console.error('Speech recognition error:', event.error)
         setError(`Speech recognition failed: ${event.error}`)
         recognizedSpeechRef.current = ''
+        interimSpeechRef.current = ''
+        clearTimeout(speechPauseTimerRef.current)
         setTextInput('')
         setIsRecording(false)
         setStatus('Speech recognition failed')
@@ -382,13 +400,32 @@ function App() {
       }
 
       recognition.onend = () => {
+        clearTimeout(speechPauseTimerRef.current)
         speechRecognitionRef.current = null
         setIsRecording(false)
-        const message = recognizedSpeechRef.current.trim()
+        const message = `${recognizedSpeechRef.current} ${interimSpeechRef.current}`.trim()
         recognizedSpeechRef.current = ''
+        interimSpeechRef.current = ''
         if (message) {
-          setTextInput('')
-          void sendTextContent(message)
+          if (autoSendDelayMs === 0 && !manualSpeechStopRef.current) {
+            setTextInput(message)
+            setStatus('Paused - review and send the text')
+            return
+          }
+          const remainingDelay = manualSpeechStopRef.current || autoSendDelayMs === 0
+            ? 0
+            : Math.max(0, autoSendDelayMs - (Date.now() - lastSpeechResultAtRef.current))
+          const sendRecognizedText = () => {
+            speechPauseTimerRef.current = null
+            setTextInput('')
+            void sendTextContent(message)
+          }
+          if (remainingDelay > 0) {
+            setStatus('Waiting for pause before sending...')
+            speechPauseTimerRef.current = setTimeout(sendRecognizedText, remainingDelay)
+          } else {
+            sendRecognizedText()
+          }
         } else {
           setTextInput('')
           setStatus(isConnected ? 'Connected - Ready!' : 'Disconnected')
@@ -412,12 +449,16 @@ function App() {
 
   const stopAudioCapture = () => {
     if (speechRecognitionRef.current) {
+      manualSpeechStopRef.current = true
+      clearTimeout(speechPauseTimerRef.current)
       setStatus('Finishing transcription...')
       speechRecognitionRef.current.stop()
     }
   }
 
   const cancelSpeechRecognition = () => {
+    clearTimeout(speechPauseTimerRef.current)
+    manualSpeechStopRef.current = false
     const recognition = speechRecognitionRef.current
     if (recognition) {
       recognition.onend = null
@@ -425,6 +466,19 @@ function App() {
       speechRecognitionRef.current = null
     }
     recognizedSpeechRef.current = ''
+    interimSpeechRef.current = ''
+  }
+
+  const handleAutoSendDelayChange = (event) => {
+    const delay = Number(event.target.value)
+    setAutoSendDelayMs(delay)
+    localStorage.setItem('voiceAutoSendDelayMs', String(delay))
+  }
+
+  const handleSpeechLanguageChange = (event) => {
+    const language = event.target.value
+    setSpeechLanguage(language)
+    localStorage.setItem('speechLanguage', language)
   }
 
   // End conversation
@@ -458,14 +512,14 @@ function App() {
   // Close model selector on click outside
   useEffect(() => {
     const handleClickOutside = (e) => {
-      if (showModelSelector && !e.target.closest('.model-info') && !e.target.closest('.model-selector-popup')) {
-        setShowModelSelector(false)
+      if (showSettings && !e.target.closest('.settings-layer') && !e.target.closest('.settings-panel')) {
+        setShowSettings(false)
       }
     }
     
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [showModelSelector])
+  }, [showSettings])
 
   // Auto-scroll to bottom when transcript updates
   useEffect(() => {
@@ -534,6 +588,65 @@ function App() {
           Worked for {Math.floor((Date.now() - sessionStartTimeRef.current) / 1000)}s
         </div>
       )}
+
+      <div className="settings-layer">
+        <button
+          className="top-settings-button"
+          onClick={() => setShowSettings(value => !value)}
+          title="Settings"
+          aria-label="Settings"
+          aria-expanded={showSettings}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.7 2.94-.09-.02a1.7 1.7 0 0 0-1.73.63l-.05.08h-3.4l-.04-.08a1.7 1.7 0 0 0-1.73-.63l-.09.02-1.7-2.94.06-.06A1.7 1.7 0 0 0 9.7 15l-.1-.04v-3.4l.1-.04a1.7 1.7 0 0 0-.35-1.88l-.06-.06 1.7-2.94.09.02a1.7 1.7 0 0 0 1.73-.63l.04-.08h3.4l.05.08a1.7 1.7 0 0 0 1.73.63l.09-.02 1.7 2.94-.06.06A1.7 1.7 0 0 0 19.4 11.5l.1.04v3.4z" transform="translate(-2 -2) scale(1.16)" />
+          </svg>
+        </button>
+
+        {showSettings && (
+          <section className="settings-panel" aria-label="Application settings">
+            <div className="settings-panel-header">
+              <div>
+                <h2>Settings</h2>
+                <p>Voice input and conversation</p>
+              </div>
+              <button className="settings-close" onClick={() => setShowSettings(false)} aria-label="Close settings">×</button>
+            </div>
+
+            <label className="setting-field">
+              <span>AI model</span>
+              <select value={selectedModel} disabled={isLoadingModels} onChange={e => handleModelChange(e.target.value)}>
+                {availableModels.map(model => <option key={model} value={model}>{model}</option>)}
+              </select>
+              <small>Changing the model reconnects the conversation.</small>
+            </label>
+
+            <label className="setting-field">
+              <span>Speech recognition language</span>
+              <select value={speechLanguage} onChange={handleSpeechLanguageChange}>
+                <option value="">Browser default ({navigator.language || 'en-US'})</option>
+                <option value="en-US">English (US)</option>
+                <option value="en-GB">English (UK)</option>
+                <option value="bn-BD">বাংলা (বাংলাদেশ)</option>
+                <option value="hi-IN">हिन्दी (भारत)</option>
+              </select>
+            </label>
+
+            <label className="setting-field">
+              <span>Auto-send after silence</span>
+              <select value={autoSendDelayMs} onChange={handleAutoSendDelayChange}>
+                <option value={0}>Off — send manually</option>
+                <option value={500}>0.5 seconds</option>
+                <option value={1000}>1 second</option>
+                <option value={1500}>1.5 seconds</option>
+                <option value={2000}>2 seconds</option>
+                <option value={3000}>3 seconds</option>
+              </select>
+              <small>Send dictated text after this much silence.</small>
+            </label>
+          </section>
+        )}
+      </div>
 
       {/* Chat Container */}
       <div className="chat-container">
@@ -623,9 +736,7 @@ function App() {
         <div className="bottom-bar">
           <div 
             className="model-info" 
-            onClick={() => setShowModelSelector(!showModelSelector)}
-            style={{cursor: 'pointer'}}
-            title="Click to change model"
+            title="Current model"
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style={{marginRight: '6px'}}>
               <circle cx="12" cy="12" r="3" fill="#8B5CF6"/>
@@ -633,46 +744,6 @@ function App() {
             </svg>
             {selectedModel || 'Select model'}
           </div>
-
-          {showModelSelector && (
-            <div className="model-selector-popup">
-              <div className="model-selector-header">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)'}}>
-                  <circle cx="11" cy="11" r="8" strokeWidth="2"/>
-                  <path d="M21 21l-4.35-4.35" strokeWidth="2" strokeLinecap="round"/>
-                </svg>
-                <input
-                  type="text"
-                  placeholder="Search models..."
-                  value={modelSearch}
-                  onChange={(e) => setModelSearch(e.target.value)}
-                  className="model-search-input"
-                  autoFocus
-                />
-              </div>
-              <div className="model-list">
-                {filteredModels.map((model, idx) => (
-                  <div
-                    key={model}
-                    className={`model-item ${selectedModel === model ? 'selected' : ''}`}
-                    onClick={() => handleModelChange(model)}
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" className="model-icon">
-                      <circle cx="12" cy="12" r="10" fill="#8B5CF6"/>
-                      <path d="M12 8v8M8 12h8" stroke="white" strokeWidth="2" strokeLinecap="round"/>
-                    </svg>
-                    <span className="model-name">{model}</span>
-                    {selectedModel === model && (
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" className="check-icon">
-                        <polyline points="20 6 9 17 4 12" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-                      </svg>
-                    )}
-                    <span className="model-shortcut">Ctrl+{idx + 1}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
 
           <div className="status-info">
             <svg 
