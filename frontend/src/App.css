@@ -763,6 +763,7 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   min-height: 50px;
   padding: 5px;
