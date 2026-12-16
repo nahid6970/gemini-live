@@ -209,33 +209,21 @@ function App() {
 
   useEffect(() => {
     let cancelled = false
-    const restoreLatestConversation = async () => {
+    const loadConversationHistory = async () => {
       try {
         const response = await fetch(`${API_BASE_URL}/conversations`)
         if (!response.ok) throw new Error('Could not load saved conversations')
         const data = await response.json()
         if (cancelled) return
         setConversations(data.conversations || [])
-
-        const latestConversation = data.conversations?.[0]
-        if (latestConversation) {
-          const detailResponse = await fetch(`${API_BASE_URL}/conversations/${latestConversation.id}`)
-          if (!detailResponse.ok) throw new Error('Could not restore the latest conversation')
-          const detail = await detailResponse.json()
-          if (cancelled) return
-          activeConversationIdRef.current = detail.id
-          setActiveConversationId(detail.id)
-          setTranscript(detail.messages || [])
-          setIsHistoricalView(true)
-        }
       } catch (err) {
-        console.error('Could not restore chat history:', err)
+        console.error('Could not load chat history:', err)
       } finally {
         if (!cancelled) setHistoryLoaded(true)
       }
     }
 
-    restoreLatestConversation()
+    loadConversationHistory()
     return () => { cancelled = true }
   }, [])
   
