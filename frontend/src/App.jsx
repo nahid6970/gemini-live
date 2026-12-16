@@ -45,12 +45,16 @@ function SettingChoices({ label, value, options, onChange, icon }) {
           title={option.title || option.label}
         >
           <span className="setting-choice-icon" aria-hidden="true">
-            {icon === 'audio' ? (
+            {(option.icon || icon) === 'audio' ? (
               <svg viewBox="0 0 24 24"><path d="M4 10v4m4-8v12m4-16v20m4-15v10m4-7v4" /></svg>
-            ) : icon === 'globe' ? (
+            ) : (option.icon || icon) === 'globe' ? (
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a15 15 0 0 1 0 18m0-18a15 15 0 0 0 0 18" /></svg>
-            ) : icon === 'clock' ? (
+            ) : (option.icon || icon) === 'clock' ? (
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+            ) : (option.icon || icon) === 'screen' ? (
+              <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8m-4-4v4M7 8h10m-10 4h6" /></svg>
+            ) : (option.icon || icon) === 'voice' ? (
+              <svg viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m4-15v18m4-15v12m4-8v4" /></svg>
             ) : (
               <svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h9" /></svg>
             )}
@@ -1350,6 +1354,7 @@ function App() {
       </div>
 
       <div className="settings-layer">
+        {showSettings && <button className="settings-backdrop" aria-label="Close settings" onClick={() => setShowSettings(false)} />}
         <button
           className="top-settings-button"
           onClick={() => setShowSettings(value => !value)}
@@ -1380,8 +1385,8 @@ function App() {
                 onChange={handleVoiceInputModeChange}
                 icon="audio"
                 options={[
-                  { value: 'browser-text', label: 'Browser', title: 'Browser dictation (send as text)' },
-                  { value: 'gemini-audio', label: 'Gemini Live', title: 'Gemini Live audio (multilingual)' }
+                  { value: 'browser-text', label: 'Browser', icon: 'screen', title: 'Browser dictation (send as text)' },
+                  { value: 'gemini-audio', label: 'Gemini Live', icon: 'audio', title: 'Gemini Live audio (multilingual)' }
                 ]}
               />
               <small>{textOnlyResponses
@@ -1400,7 +1405,7 @@ function App() {
                 value={textOnlyResponses ? 'text' : 'voice'}
                 onChange={handleTextOnlyResponsesChange}
                 options={[
-                  { value: 'voice', label: 'Voice + text' },
+                  { value: 'voice', label: 'Voice + text', icon: 'voice' },
                   { value: 'text', label: 'Text only' }
                 ]}
               />
