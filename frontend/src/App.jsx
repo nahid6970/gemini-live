@@ -1670,12 +1670,6 @@ function App() {
 
         {/* Bottom Bar */}
         <div className="bottom-bar">
-          {!textOnlyResponses && (
-            <div className="status-info">
-              <span>{isConnected ? `Connected · ${selectedModel || 'Gemini Live'}` : 'Disconnected'}</span>
-            </div>
-          )}
-
           {isConnected && (
             <div className="token-info">
               <span className="usage-item input-usage" title={`Audio input: ${tokenUsage.audioInputSeconds.toFixed(1)} seconds`}>
