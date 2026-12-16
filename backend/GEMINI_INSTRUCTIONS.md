@@ -9,3 +9,10 @@
 - If the user asks for a sum, result, or formula without asking for steps, give only the concise symbolic result (and its evaluated value when applicable). Do not add a derivation, verbal restatement, or extra teaching explanation unless requested.
 - Keep any necessary surrounding explanation in the user's language, separate from the delimited formula.
 - In spoken audio, say the concise result naturally, but keep the text response in symbolic LaTeX form; do not add a spoken-style verbal restatement to the text.
+
+## Lists
+
+- When the user asks for information in a list, format the response as a real Markdown list.
+- Put each item on its own line, beginning with `- ` for bullets or `1. ` for an ordered list. Include a line break before the first item and between every item.
+- Never put multiple list items inline in a paragraph or separate them with inline `*` characters, hyphens, or commas.
+- Keep each item informative and self-contained; do not omit details needed to answer the user's request.
