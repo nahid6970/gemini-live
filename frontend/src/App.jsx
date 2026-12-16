@@ -27,16 +27,12 @@ function App() {
   const [showModelSelector, setShowModelSelector] = useState(false)
   const [modelSearch, setModelSearch] = useState('')
   
-  // Settings panel
-  const [showSettings, setShowSettings] = useState(false)
-  const [sessionTime, setSessionTime] = useState(0)
-  
   const transcriptEndRef = useRef(null)
   
   const wsRef = useRef(null)
-  const mediaStreamRef = useRef(null)
+  const speechRecognitionRef = useRef(null)
+  const recognizedSpeechRef = useRef('')
   const audioContextRef = useRef(null)
-  const processorRef = useRef(null)
   const audioQueueRef = useRef([])
   const isPlayingRef = useRef(false)
   
@@ -334,7 +330,7 @@ function App() {
         setIsConnected(false)
         setIsRecording(false)
         setStatus('Disconnected')
-        stopAudioCapture()
+        cancelSpeechRecognition()
       }
       
     } catch (err) {
@@ -344,121 +340,91 @@ function App() {
     }
   }
 
-  // Capture and send audio to server
-  const startAudioCapture = async () => {
-    // Connection should already exist from auto-connect
-    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-      console.log('⚠️ Connection lost, reconnecting...')
-      setStatus('Reconnecting...')
-      await startConversation()
-      
-      // Brief wait for connection + audio warm-up
-      await new Promise(resolve => setTimeout(resolve, 800))
-      
-      if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-        setError('Failed to connect. Check if backend is running on port 8000.')
-        setStatus('Connection failed')
-        return
-      }
+  // Use browser speech recognition, then send the recognized phrase as text.
+  const startAudioCapture = () => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (!SpeechRecognition) {
+      setError('Speech recognition is not supported in this browser. Try Chrome or Edge.')
+      return
     }
-    
+
     try {
-      setStatus('Requesting microphone...')
-      console.log('🎤 Requesting microphone access...')
-      
-      // Get microphone access
-      const stream = await navigator.mediaDevices.getUserMedia({ 
-        audio: {
-          sampleRate: 16000,
-          channelCount: 1,
-          echoCancellation: true,
-          noiseSuppression: true
-        } 
-      })
-      
-      mediaStreamRef.current = stream
-      
-      console.log('Starting audio capture...')
-      audioChunksSentRef.current = 0
-      sessionStartTimeRef.current = sessionStartTimeRef.current || Date.now()
-      
-      const audioContext = new (window.AudioContext || window.webkitAudioContext)({
-        sampleRate: 16000
-      })
-      
-      const source = audioContext.createMediaStreamSource(stream)
-      const processor = audioContext.createScriptProcessor(4096, 1, 1)
-    
-    let chunkCount = 0
-    processor.onaudioprocess = (e) => {
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        const inputData = e.inputBuffer.getChannelData(0)
-        
-        // Check audio level
-        const audioLevel = Math.max(...inputData.map(Math.abs))
-        if (chunkCount % 50 === 0) {
-          console.log('Audio level:', audioLevel.toFixed(4))
+      setError(null)
+      setStatus('Listening...')
+      recognizedSpeechRef.current = ''
+
+      const recognition = new SpeechRecognition()
+      recognition.continuous = true
+      recognition.interimResults = true
+      recognition.lang = navigator.language || 'en-US'
+
+      recognition.onresult = (event) => {
+        let interimText = ''
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const result = event.results[i]
+          if (result.isFinal) {
+            recognizedSpeechRef.current += `${result[0].transcript} `
+          } else {
+            interimText += result[0].transcript
+          }
         }
-        chunkCount++
-        audioChunksSentRef.current++
-        
-        // Update token usage every 50 chunks (~5 seconds at 16kHz with 4096 buffer)
-        if (audioChunksSentRef.current % 50 === 0) {
-          updateTokenUsage()
-        }
-        
-        // Convert float32 to int16 PCM
-        const int16Array = new Int16Array(inputData.length)
-        for (let i = 0; i < inputData.length; i++) {
-          const s = Math.max(-1, Math.min(1, inputData[i]))
-          int16Array[i] = s < 0 ? s * 0x8000 : s * 0x7FFF
-        }
-        
-        // Convert to base64
-        const uint8Array = new Uint8Array(int16Array.buffer)
-        let binary = ''
-        for (let i = 0; i < uint8Array.length; i++) {
-          binary += String.fromCharCode(uint8Array[i])
-        }
-        const base64 = btoa(binary)
-        
-        // Send to server
-        wsRef.current.send(JSON.stringify({
-          type: 'audio',
-          data: base64
-        }))
+        setTextInput(`${recognizedSpeechRef.current}${interimText}`.trimStart())
       }
-    }
-    
-    source.connect(processor)
-    processor.connect(audioContext.destination)
-    
-    processorRef.current = { audioContext, source, processor }
-    setIsRecording(true)
-    console.log('Audio capture started successfully')
-    
+
+      recognition.onerror = (event) => {
+        console.error('Speech recognition error:', event.error)
+        setError(`Speech recognition failed: ${event.error}`)
+        recognizedSpeechRef.current = ''
+        setTextInput('')
+        setIsRecording(false)
+        setStatus('Speech recognition failed')
+        speechRecognitionRef.current = null
+      }
+
+      recognition.onend = () => {
+        speechRecognitionRef.current = null
+        setIsRecording(false)
+        const message = recognizedSpeechRef.current.trim()
+        recognizedSpeechRef.current = ''
+        if (message) {
+          setTextInput('')
+          void sendTextContent(message)
+        } else {
+          setTextInput('')
+          setStatus(isConnected ? 'Connected - Ready!' : 'Disconnected')
+        }
+      }
+
+      recognition.onstart = () => {
+        setIsRecording(true)
+        setStatus('Listening... Click stop to send')
+      }
+
+      speechRecognitionRef.current = recognition
+      recognition.start()
     } catch (err) {
-      console.error('Error starting audio capture:', err)
-      setError(err.message || 'Failed to access microphone')
+      console.error('Error starting speech recognition:', err)
+      setError(err.message || 'Could not start speech recognition')
+      setIsRecording(false)
+      setStatus('Speech recognition failed')
     }
   }
 
-  // Stop audio capture
   const stopAudioCapture = () => {
-    if (processorRef.current) {
-      const { audioContext, source, processor } = processorRef.current
-      processor.disconnect()
-      source.disconnect()
-      audioContext.close()
-      processorRef.current = null
+    if (speechRecognitionRef.current) {
+      setStatus('Finishing transcription...')
+      speechRecognitionRef.current.stop()
     }
-    
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach(track => track.stop())
-      mediaStreamRef.current = null
+  }
+
+  const cancelSpeechRecognition = () => {
+    const recognition = speechRecognitionRef.current
+    if (recognition) {
+      recognition.onend = null
+      recognition.stop()
+      speechRecognitionRef.current = null
     }
-    
-    setIsRecording(false)
+    recognizedSpeechRef.current = ''
   }
 
   // End conversation
@@ -468,7 +434,7 @@ function App() {
       wsRef.current = null
     }
     
-    stopAudioCapture()
+    cancelSpeechRecognition()
     
     if (audioContextRef.current) {
       audioContextRef.current.close()
@@ -501,32 +467,15 @@ function App() {
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [showModelSelector])
 
-  // Format session duration as e.g. "2m 05s" / "1h 03m 05s"
-  const formatSessionTime = (totalSeconds) => {
-    const h = Math.floor(totalSeconds / 3600)
-    const m = Math.floor((totalSeconds % 3600) / 60)
-    const s = totalSeconds % 60
-    const pad = (n) => String(n).padStart(2, '0')
-    return h > 0 ? `${h}h ${pad(m)}m ${pad(s)}s` : `${m}m ${pad(s)}s`
-  }
-
-  // Tick the session timer once per second while connected
-  useEffect(() => {
-    if (!isConnected || !sessionStartTimeRef.current) return
-    const tick = () => setSessionTime(Math.floor((Date.now() - sessionStartTimeRef.current) / 1000))
-    tick()
-    const timer = setInterval(tick, 1000)
-    return () => clearInterval(timer)
-  }, [isConnected])
-
   // Auto-scroll to bottom when transcript updates
   useEffect(() => {
     transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [transcript])
 
-  // Send text message
-  const sendTextMessage = async () => {
-    if (!textInput.trim()) {
+  // Send typed or browser-transcribed speech through the same text path.
+  const sendTextContent = async (message) => {
+    const text = message.trim()
+    if (!text) {
       return
     }
 
@@ -544,25 +493,30 @@ function App() {
       }
     }
 
-    console.log('Sending text message:', textInput)
+    console.log('Sending text message:', text)
     
     // Track text input tokens (rough estimate: ~4 chars per token)
-    const estimatedTokens = Math.ceil(textInput.length / 4)
+    const estimatedTokens = Math.ceil(text.length / 4)
     setTokenUsage(prev => ({
       ...prev,
       textInputTokens: prev.textInputTokens + estimatedTokens
     }))
     
     // Add to transcript
-    setTranscript(prev => [...prev, { role: 'user', text: textInput }])
+    setTranscript(prev => [...prev, { role: 'user', text }])
     
     // Send to server
     wsRef.current.send(JSON.stringify({
       type: 'text',
-      text: textInput
+      text
     }))
-    
+  }
+
+  const sendTextMessage = async () => {
+    const message = textInput.trim()
+    if (!message) return
     setTextInput('')
+    await sendTextContent(message)
   }
 
   const handleKeyPress = (e) => {
@@ -574,42 +528,10 @@ function App() {
 
   return (
     <div className="app">
-      {/* Top Bar */}
-      <div className="top-bar">
-        <div className="session-time">
-          {isConnected && sessionStartTimeRef.current ? (
-            <>Worked for {formatSessionTime(sessionTime)}</>
-          ) : (
-            <>Not started</>
-          )}
-        </div>
-        
-        <button 
-          className="settings-btn"
-          onClick={() => setShowSettings(!showSettings)}
-          title="Settings"
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-            <circle cx="12" cy="12" r="3" strokeWidth="2"/>
-            <path d="M12 1v6m0 6v10M5.64 5.64l4.24 4.24m4.24 4.24l4.24 4.24M1 12h6m6 0h10M5.64 18.36l4.24-4.24m4.24-4.24l4.24-4.24" strokeWidth="2" strokeLinecap="round"/>
-          </svg>
-        </button>
-      </div>
-
-      {/* Settings Panel */}
-      {showSettings && (
-        <div className="settings-panel">
-          <div className="settings-header">
-            <h3>Settings</h3>
-            <button className="close-btn" onClick={() => setShowSettings(false)}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                <path d="M18 6L6 18M6 6l12 12" strokeWidth="2" strokeLinecap="round"/>
-              </svg>
-            </button>
-          </div>
-          <div className="settings-content">
-            <p className="settings-empty">Settings will be available soon...</p>
-          </div>
+      {/* Session Info */}
+      {isConnected && sessionStartTimeRef.current && (
+        <div className="session-info">
+          Worked for {Math.floor((Date.now() - sessionStartTimeRef.current) / 1000)}s
         </div>
       )}
 
@@ -660,7 +582,7 @@ function App() {
           <div className="input-actions">
             <button 
               className={`action-btn mic-btn ${isRecording ? 'recording' : ''}`}
-              title={isRecording ? "Stop recording" : "Start recording"}
+              title={isRecording ? "Stop and send dictated text" : "Start voice dictation"}
               onClick={isRecording ? stopAudioCapture : startAudioCapture}
             >
               {isRecording ? (
@@ -681,7 +603,7 @@ function App() {
             value={textInput}
             onChange={(e) => setTextInput(e.target.value)}
             onKeyPress={handleKeyPress}
-            placeholder="Ask anything, @ files, $ skills, / commands"
+            placeholder="Type a message or use the mic to dictate"
             className="chat-input"
           />
 
