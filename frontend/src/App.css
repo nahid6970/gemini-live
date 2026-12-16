@@ -35,12 +35,15 @@ body {
 .chat-container {
   max-width: 850px;
   width: 100%;
+  height: 100vh;
+  height: 100dvh;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  min-height: 0;
   padding: 80px 20px 20px;
   justify-content: flex-end;
+  overflow: hidden;
 }
 
 /* Messages */
@@ -51,7 +54,9 @@ body {
   display: flex;
   flex-direction: column;
   gap: 24px;
-  min-height: 200px;
+  min-height: 0;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
 }
 
 .messages::-webkit-scrollbar {
@@ -291,9 +296,10 @@ body {
 .chat-input {
   display: block;
   width: 100%;
+  height: 54px;
   min-height: 54px;
-  max-height: 180px;
-  flex: 1;
+  max-height: 54px;
+  flex: 0 0 54px;
   background: transparent;
   border: none;
   color: #fff;

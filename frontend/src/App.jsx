@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect } from 'react'
 import './App.css'
 
 function App() {
@@ -11,7 +11,6 @@ function App() {
   const [selectedModel, setSelectedModel] = useState('')
   const [isLoadingModels, setIsLoadingModels] = useState(true)
   const [textInput, setTextInput] = useState('')
-  const textInputRef = useRef(null)
   
   // Token tracking
   const [tokenUsage, setTokenUsage] = useState({
@@ -35,7 +34,8 @@ function App() {
   })
   const [speechLanguage, setSpeechLanguage] = useState(() => localStorage.getItem('speechLanguage') || '')
   
-  const transcriptEndRef = useRef(null)
+  const messagesRef = useRef(null)
+  const shouldAutoScrollRef = useRef(true)
   
   const wsRef = useRef(null)
   const speechRecognitionRef = useRef(null)
@@ -692,10 +692,19 @@ function App() {
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [showSettings, showModelSelector])
 
-  // Auto-scroll to bottom when transcript updates
-  useEffect(() => {
-    transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+  // Keep the latest streamed line in view without animated movement.
+  useLayoutEffect(() => {
+    const messages = messagesRef.current
+    if (messages && shouldAutoScrollRef.current) {
+      messages.scrollTop = messages.scrollHeight
+    }
   }, [transcript])
+
+  const handleMessagesScroll = () => {
+    const messages = messagesRef.current
+    if (!messages) return
+    shouldAutoScrollRef.current = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80
+  }
 
   // Send typed or browser-transcribed speech through the same text path.
   const sendTextContent = async (message) => {
@@ -741,14 +750,11 @@ function App() {
     const message = textInput.trim()
     if (!message) return
     setTextInput('')
-    if (textInputRef.current) textInputRef.current.style.height = '54px'
     await sendTextContent(message)
   }
 
   const handleTextInputChange = (event) => {
     setTextInput(event.target.value)
-    event.target.style.height = 'auto'
-    event.target.style.height = `${Math.min(event.target.scrollHeight, 180)}px`
   }
 
   const handleKeyPress = (e) => {
@@ -836,7 +842,7 @@ function App() {
       {/* Chat Container */}
       <div className="chat-container">
         {/* Messages */}
-        <div className="messages">
+        <div className="messages" ref={messagesRef} onScroll={handleMessagesScroll}>
           {transcript.length === 0 ? (
             <div className="empty-state">
               <div className="empty-icon">🎤</div>
@@ -870,7 +876,6 @@ function App() {
                   )}
                 </div>
               ))}
-              <div ref={transcriptEndRef} />
             </>
           )}
         </div>
@@ -878,7 +883,6 @@ function App() {
         {/* Input Bar */}
         <div className="input-bar">
           <textarea
-            ref={textInputRef}
             value={textInput}
             onChange={handleTextInputChange}
             onKeyDown={handleKeyPress}
