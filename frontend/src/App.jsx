@@ -908,6 +908,31 @@ function App() {
     }
   }
 
+  const deleteConversation = async (conversation) => {
+    if (!window.confirm(`Delete “${conversation.title || 'New conversation'}”? This cannot be undone.`)) return
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/conversations/${conversation.id}`, { method: 'DELETE' })
+      if (!response.ok) throw new Error('Could not delete conversation')
+
+      const isCurrentConversation = activeConversationIdRef.current === conversation.id
+      if (isCurrentConversation) {
+        endConversation()
+        activeConversationIdRef.current = null
+        setActiveConversationId(null)
+        setTranscript([])
+        setIsHistoricalView(false)
+        if (!isHistoricalView) setTimeout(() => { void startConversation() }, 100)
+      }
+
+      setConversations(previous => previous.filter(item => item.id !== conversation.id))
+      if (isCurrentConversation) setShowHistory(false)
+      setError(null)
+    } catch (err) {
+      setError(err.message || 'Could not delete conversation')
+    }
+  }
+
   // End conversation
   const endConversation = () => {
     if (wsRef.current) {
@@ -1073,16 +1098,27 @@ function App() {
               {conversations.length === 0 ? (
                 <p className="history-empty">Your saved conversations will appear here.</p>
               ) : conversations.map(conversation => (
-                <button
+                <div
                   key={conversation.id}
                   className={`history-item ${activeConversationId === conversation.id ? 'active' : ''}`}
-                  onClick={() => openSavedConversation(conversation.id)}
                 >
-                  <span className="history-item-title">{conversation.title || 'New conversation'}</span>
-                  <span className="history-item-meta">
-                    {conversation.message_count || 0} messages · {new Date(conversation.updated_at).toLocaleString()}
-                  </span>
-                </button>
+                  <button className="history-item-open" onClick={() => openSavedConversation(conversation.id)}>
+                    <span className="history-item-title">{conversation.title || 'New conversation'}</span>
+                    <span className="history-item-meta">
+                      {conversation.message_count || 0} messages · {new Date(conversation.updated_at).toLocaleString()}
+                    </span>
+                  </button>
+                  <button
+                    className="history-delete-button"
+                    onClick={() => deleteConversation(conversation)}
+                    title="Delete conversation"
+                    aria-label={`Delete ${conversation.title || 'conversation'}`}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M3 6h18M8 6V4h8v2m3 0-.9 14H5.9L5 6m4 4v6m6-6v6" />
+                    </svg>
+                  </button>
+                </div>
               ))}
             </div>
             {isHistoricalView && <p className="history-readonly-note">Past chats are read-only. Start a new chat to continue.</p>}

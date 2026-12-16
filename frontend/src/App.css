@@ -491,9 +491,8 @@ body {
 
 .history-item {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 5px;
+  align-items: center;
+  gap: 8px;
   width: 100%;
   padding: 11px 10px;
   border: 1px solid transparent;
@@ -517,6 +516,48 @@ body {
   font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.history-item-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.history-item-open .history-item-title,
+.history-item-open .history-item-meta {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-delete-button {
+  display: flex;
+  flex: 0 0 30px;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: #888;
+  background: transparent;
+  cursor: pointer;
+}
+
+.history-delete-button:hover {
+  border-color: #5c2929;
+  color: #ff7a7a;
+  background: #321b1b;
 }
 
 .history-item-meta {
