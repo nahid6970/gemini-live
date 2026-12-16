@@ -626,6 +626,22 @@ function App() {
         } else if (data.type === 'turn_complete') {
           console.log('AI finished speaking')
           if (textOnlyResponsesRef.current) flushPendingSpokenText()
+          if (
+            voiceInputMode === 'gemini-audio'
+            && keepMicOnAfterSendRef.current
+            && !processorRef.current
+            && !isHistoricalView
+          ) {
+            setTimeout(() => {
+              if (
+                keepMicOnAfterSendRef.current
+                && !processorRef.current
+                && wsRef.current?.readyState === WebSocket.OPEN
+              ) {
+                void startNativeAudioCapture()
+              }
+            }, 200)
+          }
         } else if (data.type === 'error') {
           console.error('Server error:', data.message)
           setError(data.message)
@@ -986,6 +1002,9 @@ function App() {
     keepMicOnAfterSendRef.current = keepMicOn
     setKeepMicOnAfterSend(keepMicOn)
     localStorage.setItem('voiceKeepMicAfterAutoSend', String(keepMicOn))
+    if (!keepMicOn && voiceInputMode === 'gemini-audio' && processorRef.current) {
+      stopNativeAudioCapture()
+    }
   }
 
   const openSavedConversation = async (conversationId) => {
@@ -1544,18 +1563,20 @@ function App() {
                 )}
               </button>
 
-              {voiceInputMode === 'browser-text' && (
-                <button
-                  className={`keep-recording-toggle ${keepMicOnAfterSend ? 'active' : ''}`}
-                  onClick={handleKeepMicAfterSendChange}
-                  disabled={autoSendDelayMs === 0}
-                  aria-pressed={keepMicOnAfterSend}
-                  title={autoSendDelayMs === 0 ? 'Enable auto-send first' : 'Keep listening after each auto-sent phrase'}
-                >
-                  <span className="keep-recording-switch" aria-hidden="true"><span /></span>
-                  <span>Keep mic on</span>
-                </button>
-              )}
+              <button
+                className={`keep-recording-toggle ${keepMicOnAfterSend ? 'active' : ''}`}
+                onClick={handleKeepMicAfterSendChange}
+                disabled={voiceInputMode === 'browser-text' && autoSendDelayMs === 0}
+                aria-pressed={keepMicOnAfterSend}
+                title={voiceInputMode === 'gemini-audio'
+                  ? 'Resume Gemini Live mic after each response'
+                  : autoSendDelayMs === 0
+                    ? 'Enable auto-send first'
+                    : 'Keep listening after each auto-sent phrase'}
+              >
+                <span className="keep-recording-switch" aria-hidden="true"><span /></span>
+                <span>Keep mic on</span>
+              </button>
 
               <div className="model-picker">
                 <button
