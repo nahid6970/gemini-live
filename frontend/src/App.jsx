@@ -1258,6 +1258,7 @@ function App() {
       )}
 
       <div className="history-layer">
+        {showHistory && <button className="history-backdrop" aria-label="Close chat history" onClick={() => setShowHistory(false)} />}
         <button
           className="history-button"
           onClick={() => setShowHistory(value => !value)}
@@ -1278,7 +1279,12 @@ function App() {
                 <h2>Chat history</h2>
                 <p>Saved on this device</p>
               </div>
-              <button className="history-new-chat" onClick={startNewConversation}>New chat</button>
+              <div className="history-header-actions">
+                <button className="history-new-chat" onClick={startNewConversation}>New chat</button>
+                <button className="history-close-button" onClick={() => setShowHistory(false)} title="Close chat history" aria-label="Close chat history">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
+                </button>
+              </div>
             </div>
             <div className="history-list">
               {conversations.length === 0 ? (

@@ -404,12 +404,17 @@ body {
 
 .history-layer {
   position: fixed;
-  top: 14px;
-  left: 24px;
-  z-index: 1100;
+  inset: 0;
+  z-index: 1101;
+  pointer-events: none;
 }
 
 .history-button {
+  position: fixed;
+  top: 14px;
+  left: 24px;
+  z-index: 1102;
+  pointer-events: auto;
   width: 40px;
   height: 40px;
   display: flex;
@@ -432,18 +437,31 @@ body {
 
 .history-panel {
   position: fixed;
-  top: 66px;
-  left: 24px;
-  width: min(360px, calc(100vw - 32px));
-  max-height: calc(100vh - 84px);
+  inset: 0 auto 0 0;
+  z-index: 1103;
+  width: min(350px, 88vw);
+  height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   color: #f3f3f3;
   background: #141414;
-  border: 1px solid #303030;
-  border-radius: 14px;
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.65);
+  border-right: 1px solid #303030;
+  border-radius: 0 16px 16px 0;
+  box-shadow: 12px 0 44px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+  animation: slideInSidebar 0.18s ease-out;
+}
+
+.history-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  border: 0;
+  background: rgba(0, 0, 0, 0.42);
+  cursor: default;
+  pointer-events: auto;
 }
 
 .history-panel-header {
@@ -451,8 +469,33 @@ body {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding: 18px 18px 14px;
+  min-height: 74px;
+  padding: 16px 16px 14px 20px;
   border-bottom: 1px solid #292929;
+}
+
+.history-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.history-close-button {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border: 1px solid #303030;
+  border-radius: 8px;
+  color: #aaa;
+  background: #1a1a1a;
+  cursor: pointer;
+}
+
+.history-close-button:hover {
+  color: #fff;
+  background: #242424;
 }
 
 .history-panel-header h2 {
@@ -1062,13 +1105,8 @@ body {
     right: 12px;
   }
 
-  .history-layer {
+  .history-button {
     top: 8px;
-    left: 12px;
-  }
-
-  .history-panel {
-    top: 58px;
     left: 12px;
   }
 
@@ -1092,6 +1130,11 @@ body {
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+@keyframes slideInSidebar {
+  from { transform: translateX(-12px); opacity: 0.7; }
+  to { transform: translateX(0); opacity: 1; }
 }
 
 .chat-message {
