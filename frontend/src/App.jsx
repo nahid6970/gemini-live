@@ -41,6 +41,7 @@ function SettingChoices({ label, value, options, onChange, icon }) {
           type="button"
           className={`setting-choice ${String(value) === String(option.value) ? 'selected' : ''}`}
           onClick={() => onChange(option.value)}
+          disabled={option.disabled}
           aria-pressed={String(value) === String(option.value)}
           title={option.title || option.label}
         >
@@ -925,6 +926,7 @@ function App() {
 
   const handleVoiceInputModeChange = (event) => {
     const mode = event
+    if (textOnlyResponses && mode !== 'gemini-audio') return
     const previousMode = voiceInputMode
     setVoiceInputMode(mode)
     localStorage.setItem('voiceInputMode', mode)
@@ -1385,7 +1387,13 @@ function App() {
                 onChange={handleVoiceInputModeChange}
                 icon="audio"
                 options={[
-                  { value: 'browser-text', label: 'Browser', icon: 'screen', title: 'Browser dictation (send as text)' },
+                  {
+                    value: 'browser-text',
+                    label: 'Browser',
+                    icon: 'screen',
+                    disabled: textOnlyResponses,
+                    title: textOnlyResponses ? 'Gemini Live is required for text-only voice replies' : 'Browser dictation (send as text)'
+                  },
                   { value: 'gemini-audio', label: 'Gemini Live', icon: 'audio', title: 'Gemini Live audio (multilingual)' }
                 ]}
               />

@@ -797,6 +797,16 @@ body {
   background: #171b23;
 }
 
+.setting-choice:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.setting-choice:disabled:hover {
+  color: #aaa;
+  background: transparent;
+}
+
 .setting-choice.selected {
   color: #fff;
   background: #1c2230;
