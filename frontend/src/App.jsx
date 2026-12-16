@@ -11,6 +11,7 @@ function App() {
   const [selectedModel, setSelectedModel] = useState('')
   const [isLoadingModels, setIsLoadingModels] = useState(true)
   const [textInput, setTextInput] = useState('')
+  const textInputRef = useRef(null)
   
   // Token tracking
   const [tokenUsage, setTokenUsage] = useState({
@@ -24,6 +25,8 @@ function App() {
   const sessionStartTimeRef = useRef(null)
   
   const [showSettings, setShowSettings] = useState(false)
+  const [showModelSelector, setShowModelSelector] = useState(false)
+  const [modelSearch, setModelSearch] = useState('')
   const [voiceInputMode, setVoiceInputMode] = useState(() => localStorage.getItem('voiceInputMode') || 'browser-text')
   const [keepMicOnAfterSend, setKeepMicOnAfterSend] = useState(() => localStorage.getItem('voiceKeepMicAfterAutoSend') === 'true')
   const [autoSendDelayMs, setAutoSendDelayMs] = useState(() => {
@@ -132,6 +135,8 @@ function App() {
       if (data.success) {
         setSelectedModel(modelName)
         setError(null)
+        setShowModelSelector(false)
+        setModelSearch('')
         // Reconnect with new model if was connected
         if (isConnected) {
           console.log('Reconnecting with new model...')
@@ -146,6 +151,10 @@ function App() {
       setError('Failed to change model')
     }
   }
+
+  const filteredModels = availableModels.filter(model =>
+    model.toLowerCase().includes(modelSearch.toLowerCase())
+  )
   
   // Play audio received from Gemini
   const playAudio = async (base64Audio) => {
@@ -674,11 +683,14 @@ function App() {
       if (showSettings && !e.target.closest('.settings-layer') && !e.target.closest('.settings-panel')) {
         setShowSettings(false)
       }
+      if (showModelSelector && !e.target.closest('.model-picker')) {
+        setShowModelSelector(false)
+      }
     }
     
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [showSettings])
+  }, [showSettings, showModelSelector])
 
   // Auto-scroll to bottom when transcript updates
   useEffect(() => {
@@ -729,7 +741,14 @@ function App() {
     const message = textInput.trim()
     if (!message) return
     setTextInput('')
+    if (textInputRef.current) textInputRef.current.style.height = '54px'
     await sendTextContent(message)
+  }
+
+  const handleTextInputChange = (event) => {
+    setTextInput(event.target.value)
+    event.target.style.height = 'auto'
+    event.target.style.height = `${Math.min(event.target.scrollHeight, 180)}px`
   }
 
   const handleKeyPress = (e) => {
@@ -781,14 +800,6 @@ function App() {
               <small>{voiceInputMode === 'gemini-audio'
                 ? 'Gemini receives audio directly and can switch languages naturally.'
                 : 'Fast text submission; choose one recognition language below.'}</small>
-            </label>
-
-            <label className="setting-field">
-              <span>AI model</span>
-              <select value={selectedModel} disabled={isLoadingModels} onChange={e => handleModelChange(e.target.value)}>
-                {availableModels.map(model => <option key={model} value={model}>{model}</option>)}
-              </select>
-              <small>Changing the model reconnects the conversation.</small>
             </label>
 
             {voiceInputMode === 'browser-text' && (
@@ -866,71 +877,100 @@ function App() {
 
         {/* Input Bar */}
         <div className="input-bar">
-          <div className="input-actions">
-            <button 
-              className={`action-btn mic-btn ${isRecording ? 'recording' : ''}`}
-              title={isRecording ? "Stop and send dictated text" : "Start voice dictation"}
-              onClick={isRecording ? stopAudioCapture : startAudioCapture}
-            >
-              {isRecording ? (
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-                  <rect x="4" y="4" width="16" height="16" rx="2"/>
-                </svg>
-              ) : (
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                  <path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-                  <path d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-                </svg>
-              )}
-            </button>
-            {voiceInputMode === 'browser-text' && (
-              <button
-                className={`keep-recording-toggle ${keepMicOnAfterSend ? 'active' : ''}`}
-                onClick={handleKeepMicAfterSendChange}
-                disabled={autoSendDelayMs === 0}
-                aria-pressed={keepMicOnAfterSend}
-                title={autoSendDelayMs === 0 ? 'Enable auto-send first' : 'Keep listening after each auto-sent phrase'}
-              >
-                <span className="keep-recording-switch" aria-hidden="true"><span /></span>
-                <span>Keep mic on</span>
-              </button>
-            )}
-          </div>
-
-          <input
-            type="text"
+          <textarea
+            ref={textInputRef}
             value={textInput}
-            onChange={(e) => setTextInput(e.target.value)}
-            onKeyPress={handleKeyPress}
+            onChange={handleTextInputChange}
+            onKeyDown={handleKeyPress}
             placeholder="Type a message or use the mic to dictate"
             className="chat-input"
+            rows={2}
           />
 
-          <button 
-            className="send-btn"
-            onClick={sendTextMessage}
-            disabled={!textInput.trim()}
-            title={isConnected ? "Send message" : "Send (will auto-connect)"}
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
-            </svg>
-          </button>
+          <div className="composer-toolbar">
+            <div className="composer-controls">
+              <button
+                className={`action-btn mic-btn ${isRecording ? 'recording' : ''}`}
+                title={isRecording ? 'Stop recording' : 'Start voice input'}
+                onClick={isRecording ? stopAudioCapture : startAudioCapture}
+              >
+                {isRecording ? (
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="2" /></svg>
+                ) : (
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    <path d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                )}
+              </button>
+
+              {voiceInputMode === 'browser-text' && (
+                <button
+                  className={`keep-recording-toggle ${keepMicOnAfterSend ? 'active' : ''}`}
+                  onClick={handleKeepMicAfterSendChange}
+                  disabled={autoSendDelayMs === 0}
+                  aria-pressed={keepMicOnAfterSend}
+                  title={autoSendDelayMs === 0 ? 'Enable auto-send first' : 'Keep listening after each auto-sent phrase'}
+                >
+                  <span className="keep-recording-switch" aria-hidden="true"><span /></span>
+                  <span>Keep mic on</span>
+                </button>
+              )}
+
+              <div className="model-picker">
+                <button
+                  className="model-picker-button"
+                  onClick={() => setShowModelSelector(value => !value)}
+                  aria-expanded={showModelSelector}
+                  title="Select model"
+                >
+                  <span className="model-picker-mark">✣</span>
+                  <span className="model-picker-name">{selectedModel || 'Select model'}</span>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m6 9 6 6 6-6" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                </button>
+                {showModelSelector && (
+                  <div className="model-selector-popup">
+                    <div className="model-selector-header">
+                      <input
+                        type="text"
+                        placeholder="Search models..."
+                        value={modelSearch}
+                        onChange={e => setModelSearch(e.target.value)}
+                        className="model-search-input"
+                        autoFocus
+                      />
+                    </div>
+                    <div className="model-list">
+                      {filteredModels.map(model => (
+                        <button
+                          key={model}
+                          className={`model-item ${selectedModel === model ? 'selected' : ''}`}
+                          onClick={() => handleModelChange(model)}
+                        >
+                          <span className="model-list-mark">✣</span>
+                          <span className="model-name">{model}</span>
+                          {selectedModel === model && <span className="model-selected-check">✓</span>}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <button
+              className="send-btn"
+              onClick={sendTextMessage}
+              disabled={!textInput.trim()}
+              title={isConnected ? 'Send message' : 'Send (will auto-connect)'}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" /></svg>
+            </button>
+          </div>
         </div>
 
         {/* Bottom Bar */}
         <div className="bottom-bar">
-          <div 
-            className="model-info" 
-            title="Current model"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style={{marginRight: '6px'}}>
-              <circle cx="12" cy="12" r="3" fill="#8B5CF6"/>
-              <circle cx="12" cy="12" r="10" fill="none" stroke="#8B5CF6" strokeWidth="2"/>
-            </svg>
-            {selectedModel || 'Select model'}
-          </div>
-
           <div className="status-info">
             <svg 
               width="16" 
