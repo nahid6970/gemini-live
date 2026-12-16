@@ -25,6 +25,7 @@ function App() {
   
   const [showSettings, setShowSettings] = useState(false)
   const [voiceInputMode, setVoiceInputMode] = useState(() => localStorage.getItem('voiceInputMode') || 'browser-text')
+  const [keepMicOnAfterSend, setKeepMicOnAfterSend] = useState(() => localStorage.getItem('voiceKeepMicAfterAutoSend') === 'true')
   const [autoSendDelayMs, setAutoSendDelayMs] = useState(() => {
     const savedDelay = Number(localStorage.getItem('voiceAutoSendDelayMs'))
     return [0, 500, 1000, 1500, 2000, 3000].includes(savedDelay) ? savedDelay : 1500
@@ -42,6 +43,7 @@ function App() {
   const speechPauseTimerRef = useRef(null)
   const lastSpeechResultAtRef = useRef(0)
   const manualSpeechStopRef = useRef(false)
+  const keepMicOnAfterSendRef = useRef(keepMicOnAfterSend)
   const audioContextRef = useRef(null)
   const audioQueueRef = useRef([])
   const isPlayingRef = useRef(false)
@@ -459,6 +461,10 @@ function App() {
 
       recognition.onerror = (event) => {
         console.error('Speech recognition error:', event.error)
+        if (keepMicOnAfterSendRef.current && autoSendDelayMs > 0 && event.error === 'no-speech') {
+          setStatus('No speech detected - keeping mic on')
+          return
+        }
         setError(`Speech recognition failed: ${event.error}`)
         recognizedSpeechRef.current = ''
         interimSpeechRef.current = ''
@@ -472,12 +478,28 @@ function App() {
       recognition.onend = () => {
         clearTimeout(speechPauseTimerRef.current)
         speechRecognitionRef.current = null
-        setIsRecording(false)
+        const resumeAfterSend = keepMicOnAfterSendRef.current && autoSendDelayMs > 0 && !manualSpeechStopRef.current
+        const restartRecognition = () => {
+          setStatus('Restarting mic...')
+          setTimeout(() => {
+            try {
+              if (manualSpeechStopRef.current) return
+              speechRecognitionRef.current = recognition
+              recognition.start()
+            } catch (err) {
+              console.warn('Could not restart speech recognition:', err)
+              speechRecognitionRef.current = null
+              setIsRecording(false)
+              setStatus('Dictation stopped')
+            }
+          }, 150)
+        }
         const message = `${recognizedSpeechRef.current} ${interimSpeechRef.current}`.trim()
         recognizedSpeechRef.current = ''
         interimSpeechRef.current = ''
         if (message) {
           if (autoSendDelayMs === 0 && !manualSpeechStopRef.current) {
+            setIsRecording(false)
             setTextInput(message)
             setStatus('Paused - review and send the text')
             return
@@ -488,7 +510,13 @@ function App() {
           const sendRecognizedText = () => {
             speechPauseTimerRef.current = null
             setTextInput('')
-            void sendTextContent(message)
+            setIsRecording(false)
+            if (resumeAfterSend) {
+              setStatus('Sending text - keeping mic on')
+              void sendTextContent(message).finally(restartRecognition)
+            } else {
+              void sendTextContent(message)
+            }
           }
           if (remainingDelay > 0) {
             setStatus('Waiting for pause before sending...')
@@ -497,14 +525,21 @@ function App() {
             sendRecognizedText()
           }
         } else {
-          setTextInput('')
-          setStatus(isConnected ? 'Connected - Ready!' : 'Disconnected')
+          if (resumeAfterSend) {
+            restartRecognition()
+          } else {
+            setIsRecording(false)
+            setTextInput('')
+            setStatus(isConnected ? 'Connected - Ready!' : 'Disconnected')
+          }
         }
       }
 
       recognition.onstart = () => {
         setIsRecording(true)
-        setStatus('Listening... Click stop to send')
+        setStatus(keepMicOnAfterSendRef.current
+          ? 'Listening... mic will stay on after auto-send'
+          : 'Listening... Click stop to send')
       }
 
       speechRecognitionRef.current = recognition
@@ -579,6 +614,11 @@ function App() {
     const delay = Number(event.target.value)
     setAutoSendDelayMs(delay)
     localStorage.setItem('voiceAutoSendDelayMs', String(delay))
+    if (delay === 0) {
+      keepMicOnAfterSendRef.current = false
+      setKeepMicOnAfterSend(false)
+      localStorage.setItem('voiceKeepMicAfterAutoSend', 'false')
+    }
   }
 
   const handleSpeechLanguageChange = (event) => {
@@ -591,6 +631,13 @@ function App() {
     const mode = event.target.value
     setVoiceInputMode(mode)
     localStorage.setItem('voiceInputMode', mode)
+  }
+
+  const handleKeepMicAfterSendChange = () => {
+    const keepMicOn = !keepMicOnAfterSendRef.current
+    keepMicOnAfterSendRef.current = keepMicOn
+    setKeepMicOnAfterSend(keepMicOn)
+    localStorage.setItem('voiceKeepMicAfterAutoSend', String(keepMicOn))
   }
 
   // End conversation
@@ -836,6 +883,18 @@ function App() {
                 </svg>
               )}
             </button>
+            {voiceInputMode === 'browser-text' && (
+              <button
+                className={`keep-recording-toggle ${keepMicOnAfterSend ? 'active' : ''}`}
+                onClick={handleKeepMicAfterSendChange}
+                disabled={autoSendDelayMs === 0}
+                aria-pressed={keepMicOnAfterSend}
+                title={autoSendDelayMs === 0 ? 'Enable auto-send first' : 'Keep listening after each auto-sent phrase'}
+              >
+                <span className="keep-recording-switch" aria-hidden="true"><span /></span>
+                <span>Keep mic on</span>
+              </button>
+            )}
           </div>
 
           <input

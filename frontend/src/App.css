@@ -163,7 +163,66 @@ body {
 
 .input-actions {
   display: flex;
+  align-items: center;
   gap: 4px;
+  flex-shrink: 0;
+}
+
+.keep-recording-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  color: #888;
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+
+.keep-recording-toggle:hover:not(:disabled) {
+  color: #ddd;
+  background: #252525;
+}
+
+.keep-recording-toggle.active {
+  color: #e5d8ff;
+}
+
+.keep-recording-toggle:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.keep-recording-switch {
+  display: inline-flex;
+  align-items: center;
+  width: 28px;
+  height: 16px;
+  padding: 2px;
+  border-radius: 999px;
+  background: #444;
+  transition: background 0.15s;
+}
+
+.keep-recording-switch > span {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ddd;
+  transition: transform 0.15s;
+}
+
+.keep-recording-toggle.active .keep-recording-switch {
+  background: #7c3aed;
+}
+
+.keep-recording-toggle.active .keep-recording-switch > span {
+  transform: translateX(12px);
 }
 
 .action-btn {
